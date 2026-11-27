@@ -1,0 +1,94 @@
+# [A]ddiction_Demo
+
+> 《Addiction Fuka 实时光线追踪 Demo》（2020）现代 RTX 显卡兼容性修复归档（UE 4.22.1 原汁原味修复版）与 UE 5.8.4 原生重构工程仓库。  
+> *(注：受 GitHub URL 字符规则限制，仓库路径为 `zybin7890/Addiction_Demo`，标题与 Release 保留原作标准命名 `[A]ddiction_Demo`。)*
+
+---
+
+## 一、原作信息与致谢（Original Credits）
+
+本项目的所有修复补丁、迁移插件与工具脚本仅用于技术研究、历史归档与现代 GPU 兼容性延续。**原始 Demo 美术资产、角色模型、动画、音乐与着色器版权均归原作者与版权方所有：**
+
+- **原始技术演示**：《米哈游 Addiction Fuka 实时光线追踪 Demo》（2020 年 6 月 11 日伴随 GTC China / GeForce 演示发布）
+  - **原作研发**：**米哈游（miHoYo / HoYoverse）**
+  - **技术联合展示**：**英伟达 NVIDIA GeForce**
+  - **官方公开来源**：
+    - Bilibili 官方 4K 演示视频：[BV1bQ4y1P7Zy — 米哈游 Addiction Fuka 实时光线追踪 Demo 演示 - 4K](https://www.bilibili.com/video/BV1bQ4y1P7Zy/)
+    - Bilibili 官方下载与使用指南：[cv5014973](https://www.bilibili.com/read/cv5014973)
+- **角色与作品归属**：**符华（Fu Hua，影骑士·月轮）** — 《崩坏3》（*Honkai Impact 3rd*）© **miHoYo / HoYoverse**
+- **使用曲目**：**《[A]ddiction》** — **GigaReol×EVO+**（作曲/编曲：**Giga**，作词：**Reol**，演唱：**EVO+**）
+- **底层引擎与定制模块**：基于定制版 Unreal Engine 4.22.1（含 `PXRayTracing`、`PXDynamicBone`、`PXPendulumBone`、`IntensityForTone` 等定制管线）
+
+---
+
+## 二、为什么需要这个项目？（现代显卡问题根因）
+
+2020 年原版可执行程序在当代 NVIDIA RTX 40 / 50 系显卡（如 RTX 5070 Ti Laptop + 新版 D3D12 驱动）直接运行时，会出现三类严重画面损坏：
+1. **角色脸部大面积黑块**：DXR 环境遮蔽（`OcclusionMask` / `HitDistance`）在只读状态被当作 UAV 写入，产生 `NaN` 并经时域滤波污染肤色；
+2. **蓝色舞台大面积白爆**：DXR 间接光照（2 张 `GlobalIlluminationTexture`）缺少 UAV 状态切换屏障，导致叠加后像素线性值异常冲高至 `(13648, 13576, 13248)` 并触发泛光过曝；
+3. **橙色舞台地板频繁闪白**：6 张光追阴影输出纹理（`RWOcclusionMaskUAV`）、`PXReflection`（5 张）与 `PXTranslucency`（6 张）跨 Pass 读写缺少屏障。
+
+---
+
+## 三、版本与改动说明
+
+### 版本 1：`Addiction_Demo_UE4.22_RTX_Fix`（UE 4.22.1 原汁原味修复版）
+
+这是**完整保留 2020 年原版全部效果、性能与资产**的可玩运行包，唯一改动位于底层 D3D12 资源屏障：
+
+- **精确改动内容**：
+  - 仅在 `Addiction_Demo-Win64-Shipping.exe` 中补齐每帧 **12 次 `DispatchRays` 光追调度** 遗漏的 **21 项 UAV 纹理双向状态转换（`0xC0 -> 0x8 (UAV) -> 0xC0`）**：
+    - DXR AO：`OcclusionMask` / `HitDistance`
+    - DXR GI：2 张 `GlobalIlluminationTexture`
+    - DXR Shadows：6 张 `RWOcclusionMaskUAV`
+    - `PXReflection`：5 张反射输出
+    - `PXTranslucency`：6 张半透明输出
+  - 启动封装通过 `Launch_Addiction_Demo_4.22_RTX.bat` 传入 `-dx12 -UserDir=...` 使用独立配置目录，避免污染本机系统目录配置。
+- **未改动的原版内容（100% 保持原貌）**：
+  - 主资源包 `Addiction_Demo-WindowsNoEditor.pak` **未做任何字节修改**（SHA-256 与 2020 原版逐位一致：`dc77a266301f9593a5c8263c6203ab5f721829a907be3b58ab2a9f07ad71c4d9`）。
+  - 原始 `8,266` 个着色器、原始 DXIL 光追字节码、角色卡通渲染（`IntensityForTone`）、`PXDynamicBone` / `PXPendulumBone` 物理摇曳、143 机位运镜、音效与粒子触发逻辑 **全部原版直出**，无人工压暗或特效削减。
+- **文件指纹核验**：
+  - 原 2020 `Addiction_Demo-Win64-Shipping.exe` SHA-256：`bcba774bc62e885f18407660d39b98029565f3c50cc4ef7144a0b728585dff1c`
+  - 本版修复后 `Addiction_Demo-Win64-Shipping.exe` SHA-256：`c58224118d821ff64de92ef975fb3a52e1a27ecd9291cd2145a1684454a9c550`
+  - 主包 `Addiction_Demo-WindowsNoEditor.pak` SHA-256：`dc77a266301f9593a5c8263c6203ab5f721829a907be3b58ab2a9f07ad71c4d9`
+- **4K & HDR Extreme 使用指南**：
+  - 双击压缩包内的 `Launch_Addiction_Demo_4.22_RTX.bat` 启动（默认 70% 渲染比例 + TAAU + SDR）。
+  - **开启原生 4K（100% / 3840×2160）**：进入演出后按键盘数字键 **`6`**。
+  - **开启 HDR Extreme（原生 10-bit ST.2084 PQ BT.2020）**：先在 Windows 显示设置开启系统 HDR 并保持全屏，进入后按数字键 **`8`** 切换内置 `BP_HDRControll`。
+  - **暂停与自由镜头**：`Space` 键暂停、鼠标环视与自由机位漫游（与原版一致）。
+
+### 版本 2：`Addiction_Demo_UE5.8.4_OriginalPort`（UE 5.8.4 原生可编辑重制工程）
+
+为了保留源码级研究与后续可扩展能力，将原版演出资产与管线迁移至 **Unreal Engine 5.8.4** 可编辑工程（当前与 4.22 修复版共同维护于本仓库）：
+
+- **自研重构 C++ 插件（共 12 个）**：
+  - `OriginalFukaSurface`、`OriginalFukaAnimation`、`OriginalFukaClock`、`OriginalStageAnimation`、`OriginalLightControl`、`OriginalPerformance`、`OriginalHDRObserve`、`OriginalPXAO`、`OriginalPXScene`、`OriginalFaceReplay`、`OriginalMaterialCatalog`、`OriginalNiagaraAuthoring`
+- **资产与管线迁移**：
+  - `0 -> 249.000s` 完整 `Level_MMD` 主演出（143 相机 / 148 切镜、原曲 PCM 音频与动态光源同步）；
+  - 85 个舞台静态网格与 424 处舞台材质槽复原、`AF_Core_Anim_20` 核心展开机构、Niagara 粒子；
+  - 200 骨符华模型（`SK_Fuka1012_003`、`Ani_Fuka_Ani` 2,166,389 骨骼键、25 个 Morph Target 与 14 条面部曲线、14 槽定制材质覆盖）；
+  - 面向 UE 5.8.4 ACES / scRGB HDR 管线的舞台表面、聚光灯与色阶光度校准。
+- **与 UE 4.22.1 修复版的关系**：
+  - **想要 100% 原生物理（`PXDynamicBone`）与 2020 定制 DXR 原味体验**：首选 `Addiction_Demo_UE4.22_RTX_Fix`。
+  - **想要在现代 UE 5.8.4 编辑器中打开场景、查资产或做二次开发与光度对照**：使用 `Addiction_Demo_UE5.8.4_OriginalPort`（正在完成最终全片 HDR/SDR 双模验收后随本仓库 Release 发布）。
+
+---
+
+## 四、下载、校检与极限压缩分卷解压说明
+
+受 GitHub Releases 单文件 `2.0 GiB` 体积上限限制，运行包使用 **7-Zip LZMA2 极限参数（`-mx=9 -mfb=273 -md=256m -ms=on`）+ `1900 MiB` 自动分卷** 打包：
+
+1. 前往本仓库 [Releases](https://github.com/zybin7890/Addiction_Demo/releases) 页面：
+   - 若某版本仅生成单一 `.7z` 文件，直接下载后用 **7-Zip** 解压即可；
+   - 若某版本被分为 `.7z.001`、`.7z.002` ... 多个分卷，**必须将同一版本的所有分卷下载到同一个文件夹内**，右键 `.7z.001` 选择 `7-Zip -> 提取到当前文件夹`。
+2. 校验完整性（Windows PowerShell）：
+   ```powershell
+   Get-FileHash .\Addiction_Demo_*.7z* -Algorithm SHA256
+   ```
+   对照 Release 附带的 `SHA256SUMS.txt` 确认无损坏。
+
+---
+
+## 五、开源协议（License）
+
+本仓库中的兼容性修复脚本、启动封装、UE 5.8.4 重构 C++ 插件代码及文档遵循 **[MIT License](LICENSE)** 开源；原始游戏/Demo 素材知识产权仍归米哈游、NVIDIA 及《[A]ddiction》原曲创作者所有。
