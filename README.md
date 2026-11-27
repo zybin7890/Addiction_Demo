@@ -34,7 +34,7 @@
 
 ### 版本 1：`Addiction_Demo_UE4.22_RTX_Fix`（UE 4.22.1 原汁原味修复版）
 
-这是**完整保留 2020 年原版全部效果、性能与资产**的可玩运行包，唯一改动位于底层 D3D12 资源屏障：
+这是**完整保留 2020 年原版全部效果、物理与资产**的可玩运行包，唯一改动位于底层 D3D12 资源屏障：
 
 - **精确改动内容**：
   - 仅在 `Addiction_Demo-Win64-Shipping.exe` 中补齐每帧 **12 次 `DispatchRays` 光追调度** 遗漏的 **21 项 UAV 纹理双向状态转换（`0xC0 -> 0x8 (UAV) -> 0xC0`）**：
@@ -52,7 +52,7 @@
   - 本版修复后 `Addiction_Demo-Win64-Shipping.exe` SHA-256：`c58224118d821ff64de92ef975fb3a52e1a27ecd9291cd2145a1684454a9c550`
   - 主包 `Addiction_Demo-WindowsNoEditor.pak` SHA-256：`dc77a266301f9593a5c8263c6203ab5f721829a907be3b58ab2a9f07ad71c4d9`
 - **4K & HDR Extreme 使用指南**：
-  - 双击压缩包内的 `Launch_Addiction_Demo_4.22_RTX.bat` 启动（默认 70% 渲染比例 + TAAU + SDR）。
+  - 双击 `Launch_Addiction_Demo_4.22_RTX.bat` 启动（默认 70% 渲染比例 + TAAU + SDR）。
   - **开启原生 4K（100% / 3840×2160）**：进入演出后按键盘数字键 **`6`**。
   - **开启 HDR Extreme（原生 10-bit ST.2084 PQ BT.2020）**：先在 Windows 显示设置开启系统 HDR 并保持全屏，进入后按数字键 **`8`** 切换内置 `BP_HDRControll`。
   - **暂停与自由镜头**：`Space` 键暂停、鼠标环视与自由机位漫游（与原版一致）。
@@ -70,22 +70,34 @@
   - 面向 UE 5.8.4 ACES / scRGB HDR 管线的舞台表面、聚光灯与色阶光度校准。
 - **与 UE 4.22.1 修复版的关系**：
   - **想要 100% 原生物理（`PXDynamicBone`）与 2020 定制 DXR 原味体验**：首选 `Addiction_Demo_UE4.22_RTX_Fix`。
-  - **想要在现代 UE 5.8.4 编辑器中打开场景、查资产或做二次开发与光度对照**：使用 `Addiction_Demo_UE5.8.4_OriginalPort`（正在完成最终全片 HDR/SDR 双模验收后随本仓库 Release 发布）。
+  - **想要在现代 UE 5.8.4 编辑器中打开场景、查资产或做二次开发与光度对照**：使用 `Addiction_Demo_UE5.8.4_OriginalPort`（完成全片 HDR/SDR 双模验收后随本仓库 Release 发布）。
 
 ---
 
-## 四、下载、校检与极限压缩分卷解压说明
+## 四、分包下载与极限压缩解压说明（EXE/运行库 与 素材包分开上传）
 
-受 GitHub Releases 单文件 `2.0 GiB` 体积上限限制，运行包使用 **7-Zip LZMA2 极限参数（`-mx=9 -mfb=273 -md=256m -ms=on`）+ `1900 MiB` 自动分卷** 打包：
+为方便已有原版资源的用户快速更新，并适配 GitHub Releases 单文件 `2.0 GiB` 上限，两个版本均采用 **Bandizip 极限 7z 压缩（`-fmt:7z -l:9`）**，并将 **程序/代码部分** 与 **素材包部分** 独立上传：
 
-1. 前往本仓库 [Releases](https://github.com/zybin7890/Addiction_Demo/releases) 页面：
-   - 若某版本仅生成单一 `.7z` 文件，直接下载后用 **7-Zip** 解压即可；
-   - 若某版本被分为 `.7z.001`、`.7z.002` ... 多个分卷，**必须将同一版本的所有分卷下载到同一个文件夹内**，右键 `.7z.001` 选择 `7-Zip -> 提取到当前文件夹`。
-2. 校验完整性（Windows PowerShell）：
-   ```powershell
-   Get-FileHash .\Addiction_Demo_*.7z* -Algorithm SHA256
-   ```
-   对照 Release 附带的 `SHA256SUMS.txt` 确认无损坏。
+### 1. UE 4.22.1 RTX 修复版
+- **程序与启动包** `Addiction_Demo_UE4.22_RTX_Fix_EXE_Runtime.7z`：
+  - 包含修复后的 `Addiction_Demo-Win64-Shipping.exe`、`Addiction_Demo.exe`、`Engine\` 运行库、`Launch_Addiction_Demo_4.22_RTX.bat`、`README.md`、`LICENSE`。
+  - *若你本机已有原版 2020 Demo，只需下载这一个几十 MB 的修复包，覆盖解压到原目录或把原版 `Addiction_Demo-WindowsNoEditor.pak` 放入 `Addiction_Demo\Content\Paks\` 即可！*
+- **原版素材包** `Addiction_Demo_UE4.22_Assets_PAK.7z`（若超 `1900 MB` 则为 `.7z.001`、`.7z.002` ...）：
+  - 包含原版未修改的 `Addiction_Demo\Content\Paks\Addiction_Demo-WindowsNoEditor.pak`。
+- **合并用法**：将上述程序包与素材包（如有分卷，先放齐同一文件夹下再点 `.7z.001` 解压）**解压至同一个目录**即可合并，随后双击 `Launch_Addiction_Demo_4.22_RTX.bat` 运行。
+
+### 2. UE 5.8.4 `OriginalPort` 重制版（验收通过后上传）
+- **工程代码、插件与编译产物包** `Addiction_Demo_UE5.8.4_EXE_Binaries_Plugins.7z`：
+  - 包含 `OriginalPort.uproject`、`Config\`、`Binaries\`、全部 12 个自研 C++ 插件（含 `Source\`、`Shaders\`、预编译 `Binaries\`）及 `Performance\Play-LevelMMD.ps1`。
+- **重制版资产与素材包** `Addiction_Demo_UE5.8.4_Assets_Content.7z`（如分卷则为 `.7z.001+`）：
+  - 包含 `Content\` 资产（`.uasset` / `.umap`）、`Plugins\OriginalFukaSurface\Resources\` 与相关运行时数据目录。
+- **合并用法**：将两包**解压至同一个 `OriginalPort\` 文件夹**即可使用 UE 5.8.4 打开或无头验证。
+
+### 3. 完整性校验（Windows PowerShell）
+```powershell
+Get-FileHash .\Addiction_Demo_*.7z* -Algorithm SHA256
+```
+对照 Release 附带的 `SHA256SUMS.txt` 校验。建议使用 **Bandizip** 或 **7-Zip** 解压。
 
 ---
 
