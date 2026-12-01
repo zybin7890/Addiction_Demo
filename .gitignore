@@ -17,6 +17,9 @@ Verification/
 *.exe
 *.pdb
 *.lib
+*.dxbc
+*.bin
+*.fct
 !scripts/*.bat
 !scripts/*.ps1
 !scripts/*.py

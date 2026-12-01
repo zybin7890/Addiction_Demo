@@ -1,0 +1,20 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "1",
+  "FriendlyName": "Original stage animation quaternion channels",
+  "EnabledByDefault": true,
+  "CanContainContent": false,
+  "Modules": [
+    {
+      "Name": "OriginalStageAnimation",
+      "Type": "UncookedOnly",
+      "LoadingPhase": "PreEarlyLoadingScreen"
+    },
+    {
+      "Name": "OriginalStageGeometry",
+      "Type": "Runtime",
+      "LoadingPhase": "Default"
+    }
+  ]
+}

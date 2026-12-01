@@ -1,0 +1,1 @@
+{"FileVersion":3,"Version":1,"VersionName":"1","FriendlyName":"Original face draw replay","EnabledByDefault":false,"CanContainContent":false,"SupportedTargetPlatforms":["Win64"],"Modules":[{"Name":"OriginalFaceReplay","Type":"Editor","LoadingPhase":"Default","PlatformAllowList":["Win64"]}]}

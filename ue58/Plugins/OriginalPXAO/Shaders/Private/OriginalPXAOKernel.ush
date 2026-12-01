@@ -1,0 +1,33 @@
+[numthreads(8, 8, 1)]
+void TemporalFilterAOCS(uint3 dispatchID : SV_DispatchThreadID)
+{
+    float2 uv = clamp((float2(dispatchID.xy) + 0.5) * PXBufferSizeAndInvSize.zw,
+                      PXBufferUVMinMax.xy, PXBufferUVMinMax.zw);
+    float2 viewportUV = mad(uv, PXBufferSizeAndInvSize.xy, -PXViewRectMin.xy) * PXViewSizeAndInvSize.zw;
+    float2 ndc = mad(viewportUV, float2(2.0, -2.0), float2(-1.0, 1.0));
+    float depth = PXDepth.SampleLevel(PXCurrentSampler, uv, 0).x;
+    float3 previousClip = ndc.y * PXClipToPrevClip1.xyw;
+    previousClip = mad(ndc.x, PXClipToPrevClip0.xyw, previousClip);
+    previousClip = mad(depth, PXClipToPrevClip2.xyw, previousClip) + PXClipToPrevClip3.xyw;
+    float2 velocity = ndc - previousClip.xy / previousClip.z;
+    float2 encoded = PXEncodedVelocity.SampleLevel(PXCurrentSampler, uv, 0).xy;
+    if (encoded.x > 0.0)
+        velocity = mad(encoded, asfloat(0x408041abu), asfloat(0xc000412bu));
+
+    // Preserve the two D3D11 subtractions before the history sampler quantizes its UV.
+    precise float2 previousUV = mad(ndc - velocity, PXScreenScaleBias.xy, PXScreenScaleBias.wz);
+    float2 clippedUV = clamp(previousUV, PXBufferUVMinMax.xy, PXBufferUVMinMax.zw);
+    float4 current = PXCurrentAO.SampleLevel(PXCurrentSampler, uv, 0);
+    if (any(previousUV != clippedUV) || PXAOFlags.x == 1u)
+    {
+        PXFilteredAO[dispatchID.xy] = current;
+        return;
+    }
+    float4 history = PXHistoryAO.SampleLevel(PXHistorySampler, clippedUV, 0);
+    float3 normal = normalize(PXCurrentNormal.SampleLevel(PXCurrentSampler, uv, 0).xyz * 2.0 - 1.0);
+    float3 previousNormal = PXPreviousNormal.SampleLevel(PXCurrentSampler, clippedUV, 0).xyz * 2.0 - 1.0;
+    float agreement = saturate(dot(normal, previousNormal));
+    float historyWeight = agreement * 0.95;
+    float currentWeight = mad(-agreement, 0.95, 1.0);
+    PXFilteredAO[dispatchID.xy] = mad(history, historyWeight, current * currentWeight);
+}

@@ -1,0 +1,1 @@
+{"FileVersion":3,"Version":1,"VersionName":"1","FriendlyName":"Fuka original material stages","EnabledByDefault":true,"CanContainContent":false,"Modules":[{"Name":"OriginalFukaSurface","Type":"Runtime","LoadingPhase":"PostConfigInit","PlatformAllowList":["Win64"]}]}

@@ -1,0 +1,10 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "1.0",
+  "FriendlyName": "Original Material Instance Catalog",
+  "Description": "Typed cooked material-instance records and verified material references from ProjectIdol.",
+  "EnabledByDefault": true,
+  "CanContainContent": false,
+  "Modules": [{"Name":"OriginalMaterialCatalog","Type":"Runtime","LoadingPhase":"PreDefault"}]
+}

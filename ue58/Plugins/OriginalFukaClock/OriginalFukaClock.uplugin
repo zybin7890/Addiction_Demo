@@ -1,0 +1,1 @@
+{"FileVersion":3,"Version":1,"VersionName":"1.0","FriendlyName":"Original Fuka sequence clocks","Category":"Animation","Description":"Evaluates the source Fuka animation and MMD time properties using native project assets.","EnabledByDefault":true,"CanContainContent":false,"Modules":[{"Name":"OriginalFukaClock","Type":"Runtime","LoadingPhase":"Default"}]}

@@ -1,0 +1,1 @@
+{"FileVersion":3,"Version":1,"VersionName":"1","FriendlyName":"Native stage HDR readback","EnabledByDefault":true,"CanContainContent":false,"Modules":[{"Name":"OriginalHDRObserve","Type":"Runtime","LoadingPhase":"PostEngineInit","PlatformAllowList":["Win64"]}]}
