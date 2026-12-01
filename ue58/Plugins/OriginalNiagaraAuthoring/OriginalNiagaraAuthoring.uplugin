@@ -1,1 +1,0 @@
-{"FileVersion":3,"Version":1,"VersionName":"1","FriendlyName":"Original Niagara Authoring","EnabledByDefault":false,"CanContainContent":false,"Modules":[{"Name":"OriginalNiagaraAuthoring","Type":"Editor","LoadingPhase":"Default"}],"Plugins":[{"Name":"Niagara","Enabled":true},{"Name":"CascadeToNiagaraConverter","Enabled":true}]}

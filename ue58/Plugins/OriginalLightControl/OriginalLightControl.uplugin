@@ -1,1 +1,0 @@
-{"FileVersion":3,"Version":1,"VersionName":"1","FriendlyName":"Original QianJun light control","Description":"Applies the packaged light controller and TeleportWizard source transforms to the actual QianJun stage.","Category":"Rendering","EnabledByDefault":true,"CanContainContent":false,"Modules":[{"Name":"OriginalLightControl","Type":"Runtime","LoadingPhase":"Default"}]}
