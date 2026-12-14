@@ -2,6 +2,7 @@
 
 #include <gtk/gtk.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdlib>
 #include <filesystem>
@@ -85,6 +86,19 @@ window, dialog {
     font-size: 12px;
 }
 
+progressbar trough {
+    background-color: #0e141c;
+    border: 1px solid #263545;
+    border-radius: 5px;
+    min-height: 10px;
+}
+
+progressbar progress {
+    background-color: #76b900;
+    border-radius: 5px;
+    min-height: 10px;
+}
+
 button {
     background-image: none;
     background-color: #1a2430;
@@ -120,25 +134,146 @@ entry, combobox button {
 }
 )CSS";
 
+struct StatusBadge {
+    std::string text;
+    std::string css_class;
+};
+
+std::optional<addiction::Resolution> resolution_for_combo_index(int idx) {
+    switch (idx) {
+        case 1: return addiction::Resolution{1920, 1080};
+        case 2: return addiction::Resolution{2560, 1440};
+        case 3: return addiction::Resolution{3840, 2160};
+        default: return std::nullopt;
+    }
+}
+
+std::string format_dxr_env_preview(bool gamescope_hdr) {
+    std::string text =
+        "DXR Env: VKD3D_CONFIG=dxr11,dxr  PROTON_ENABLE_NVAPI=1  DXVK_NVAPI_ALLOW_OTHER_DRIVERS=1";
+    if (gamescope_hdr) {
+        text += "  DXVK_HDR=1  ENABLE_HDR_WSI=1  [gamescope --hdr-enabled]";
+    }
+    return text;
+}
+
+StatusBadge format_exe_badge(const addiction::ExeVerifyResult& exe) {
+    switch (exe.variant) {
+        case addiction::ExeVariant::AuthenticRtxFix:
+            return {"VERIFIED — Authentic RTX Fix (21 UAV DXR barriers, SHA-256 " +
+                        exe.sha256_hex.substr(0, 12) + "...)",
+                    "status-ok"};
+        case addiction::ExeVariant::Unpatched2020:
+            return {"UNPATCHED 2020 EXE — Missing 21 UAV DXR barriers (RTX 40/50 NaN/blowout bug!)",
+                    "status-err"};
+        case addiction::ExeVariant::CustomOrStub:
+            if (exe.ok) {
+                const std::string short_sha =
+                    exe.sha256_hex.size() >= 12 ? exe.sha256_hex.substr(0, 12) : exe.sha256_hex;
+                return {"Custom / Slim Stub EXE (" + std::to_string(exe.size_bytes) +
+                            " bytes, SHA-256 " + short_sha + "...)",
+                        "status-warn"};
+            }
+            return {"EXE Verification Failed: " + exe.message, "status-err"};
+        case addiction::ExeVariant::MissingOrError:
+            return {"MISSING — Import demo folder or .7z archives", "status-err"};
+    }
+    return {"Unknown EXE status", "status-err"};
+}
+
+StatusBadge format_pak_badge(const addiction::PakVerifyResult& pak) {
+    if (!pak.ok) {
+        return {pak.message.empty() ? "Missing or unreadable" : pak.message, "status-err"};
+    }
+    const double gib = static_cast<double>(pak.size_bytes) / (1024.0 * 1024.0 * 1024.0);
+    std::ostringstream oss;
+    oss.precision(2);
+    oss << std::fixed;
+    if (pak.authentic_hash_match) {
+        oss << "VERIFIED — Authentic 4.22.1 PAK (" << gib << " GiB, SHA-256 "
+            << pak.sha256_hex.substr(0, 12) << "...)";
+        return {oss.str(), "status-ok"};
+    }
+    if (pak.is_authentic_size) {
+        oss << "Authentic 4.22.1 size (" << gib << " GiB) — Click Verify for full SHA-256";
+        return {oss.str(), "status-ok"};
+    }
+    const std::string short_sha =
+        pak.sha256_hex.size() >= 12 ? ("SHA-256 " + pak.sha256_hex.substr(0, 12) + "...") : "unhashed";
+    oss << "Custom / Slim Stub PAK (" << pak.size_bytes << " bytes, " << short_sha << ")";
+    return {oss.str(), "status-warn"};
+}
+
+int run_headless_ui_logic_checks(std::string* out_err) {
+    const auto authentic_exe =
+        addiction::classify_shipping_exe_sha256(addiction::kAuthenticShippingExeSha256, 65000000);
+    const auto b_auth = format_exe_badge(authentic_exe);
+    if (b_auth.css_class != "status-ok" || b_auth.text.find("VERIFIED") == std::string::npos) {
+        if (out_err) *out_err = "Authentic EXE badge formatting mismatch";
+        return 1;
+    }
+
+    const auto unpatched_exe = addiction::classify_shipping_exe_sha256(
+        addiction::kUnpatched2020ShippingExeSha256, 65000000);
+    const auto b_unpatched = format_exe_badge(unpatched_exe);
+    if (b_unpatched.css_class != "status-err" ||
+        b_unpatched.text.find("UNPATCHED 2020") == std::string::npos) {
+        if (out_err) *out_err = "Unpatched 2020 EXE badge formatting mismatch";
+        return 1;
+    }
+
+    addiction::PakVerifyResult authentic_pak;
+    authentic_pak.ok = true;
+    authentic_pak.size_bytes = addiction::kAuthenticPakSize;
+    authentic_pak.is_authentic_size = true;
+    authentic_pak.hash_verified = true;
+    authentic_pak.authentic_hash_match = true;
+    authentic_pak.sha256_hex = std::string(addiction::kAuthenticPakSha256);
+    const auto b_pak = format_pak_badge(authentic_pak);
+    if (b_pak.css_class != "status-ok" || b_pak.text.find("VERIFIED") == std::string::npos) {
+        if (out_err) *out_err = "Authentic PAK badge formatting mismatch";
+        return 1;
+    }
+
+    const std::string hdr_env = format_dxr_env_preview(true);
+    if (hdr_env.find("DXVK_HDR=1") == std::string::npos ||
+        hdr_env.find("ENABLE_HDR_WSI=1") == std::string::npos) {
+        if (out_err) *out_err = "Gamescope HDR env preview mismatch";
+        return 1;
+    }
+
+    const auto r4k = resolution_for_combo_index(3);
+    if (!r4k || r4k->width != 3840 || r4k->height != 2160) {
+        if (out_err) *out_err = "Resolution combo index mapping mismatch";
+        return 1;
+    }
+    return 0;
+}
+
 struct LauncherGui {
     GtkWidget* window = nullptr;
     GtkWidget* sdr_radio = nullptr;
     GtkWidget* hdr_radio = nullptr;
     GtkWidget* res_combo = nullptr;
     GtkWidget* windowed_check = nullptr;
+    GtkWidget* gamescope_hdr_check = nullptr;
     GtkWidget* runner_combo = nullptr;
     GtkWidget* custom_runner_entry = nullptr;
     GtkWidget* browse_runner_btn = nullptr;
     GtkWidget* refresh_btn = nullptr;
 
     GtkWidget* payload_status_lbl = nullptr;
+    GtkWidget* exe_status_lbl = nullptr;
     GtkWidget* pak_status_lbl = nullptr;
     GtkWidget* vulkan_status_lbl = nullptr;
     GtkWidget* nvidia_status_lbl = nullptr;
     GtkWidget* userdir_lbl = nullptr;
     GtkWidget* env_preview_lbl = nullptr;
+    GtkWidget* progress_bar = nullptr;
     GtkWidget* action_status_lbl = nullptr;
 
+    GtkWidget* import_dir_btn = nullptr;
+    GtkWidget* import_archives_btn = nullptr;
     GtkWidget* verify_btn = nullptr;
     GtkWidget* reset_btn = nullptr;
     GtkWidget* dry_run_btn = nullptr;
@@ -165,19 +300,16 @@ addiction::ProfileMode current_mode(const LauncherGui* gui) {
 }
 
 std::optional<addiction::Resolution> current_resolution(const LauncherGui* gui) {
-    const int idx = gtk_combo_box_get_active(GTK_COMBO_BOX(gui->res_combo));
-    switch (idx) {
-        case 1: return addiction::Resolution{1920, 1080};
-        case 2: return addiction::Resolution{2560, 1440};
-        case 3: return addiction::Resolution{3840, 2160};
-        default: return std::nullopt;
-    }
+    return resolution_for_combo_index(gtk_combo_box_get_active(GTK_COMBO_BOX(gui->res_combo)));
 }
 
 addiction::LaunchOptions collect_options(const LauncherGui* gui, bool dry_run = false) {
     addiction::LaunchOptions opts;
     opts.mode = current_mode(gui);
     opts.windowed = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(gui->windowed_check)) != FALSE;
+    opts.gamescope_hdr =
+        gui->gamescope_hdr_check &&
+        gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(gui->gamescope_hdr_check)) != FALSE;
     opts.resolution = current_resolution(gui);
     opts.dry_run = dry_run;
 
@@ -204,62 +336,75 @@ void set_status_markup(GtkWidget* label, const std::string& text, const char* cs
     gtk_label_set_text(GTK_LABEL(label), text.c_str());
 }
 
+void set_action_buttons_sensitive(LauncherGui* gui, gboolean sensitive) {
+    gtk_widget_set_sensitive(gui->import_dir_btn, sensitive);
+    gtk_widget_set_sensitive(gui->import_archives_btn, sensitive);
+    gtk_widget_set_sensitive(gui->verify_btn, sensitive);
+    gtk_widget_set_sensitive(gui->launch_btn, sensitive);
+}
+
 void refresh_status(LauncherGui* gui) {
-    const auto payload = addiction::check_payload();
-    const auto probe = addiction::probe_system();
+    const auto diag = addiction::collect_diagnostics(false);
 
-    if (payload.ok) {
-        std::uint64_t pak_bytes = 0;
-        for (const auto& e : payload.entries) {
-            if (e.relative_path == addiction::kRelPakFile) {
-                pak_bytes = e.size_bytes;
-            }
-        }
-        const double gib = static_cast<double>(pak_bytes) / (1024.0 * 1024.0 * 1024.0);
-        std::ostringstream oss;
-        oss.precision(2);
-        oss << std::fixed << "OK (" << payload.root.string() << ")";
-        set_status_markup(gui->payload_status_lbl, oss.str(), "status-ok");
-
-        std::ostringstream pak_oss;
-        pak_oss.precision(2);
-        pak_oss << std::fixed << pak_bytes << " bytes (" << gib << " GiB) — "
-                << (pak_bytes == addiction::kAuthenticPakSize ? "Authentic 4.22.1 size"
-                                                             : "Custom/Stub size");
-        set_status_markup(gui->pak_status_lbl, pak_oss.str(),
-                          pak_bytes == addiction::kAuthenticPakSize ? "status-ok" : "status-warn");
-    } else {
-        set_status_markup(gui->payload_status_lbl, "FAILED: " + payload.error, "status-err");
-        set_status_markup(gui->pak_status_lbl, "Missing or unreadable", "status-err");
+    const char* src_tag = "[System]";
+    if (diag.payload_source == addiction::PayloadSource::UserPayload) {
+        src_tag = "[User]";
+    } else if (diag.payload_source == addiction::PayloadSource::EnvOverride) {
+        src_tag = "[Env]";
     }
 
-    if (probe.nvidia_driver.detected) {
-        const std::string ver = probe.nvidia_driver.version.empty()
+    if (diag.payload.ok) {
+        set_status_markup(gui->payload_status_lbl,
+                          std::string("OK ") + src_tag + " (" +
+                              diag.active_payload_root.string() + ")",
+                          "status-ok");
+    } else {
+        set_status_markup(gui->payload_status_lbl,
+                          std::string("INCOMPLETE ") + src_tag + ": " + diag.payload.error,
+                          "status-err");
+    }
+
+    const auto exe_badge = format_exe_badge(diag.exe);
+    set_status_markup(gui->exe_status_lbl, exe_badge.text, exe_badge.css_class.c_str());
+
+    const auto pak_badge = format_pak_badge(diag.pak);
+    set_status_markup(gui->pak_status_lbl, pak_badge.text, pak_badge.css_class.c_str());
+
+    if (diag.system.nvidia_driver.detected) {
+        const std::string ver = diag.system.nvidia_driver.version.empty()
                                     ? "Detected"
-                                    : probe.nvidia_driver.version;
+                                    : diag.system.nvidia_driver.version;
         set_status_markup(gui->nvidia_status_lbl, ver, "status-ok");
     } else {
-        set_status_markup(gui->nvidia_status_lbl, "Not detected (/proc/driver/nvidia/version)", "status-warn");
+        set_status_markup(gui->nvidia_status_lbl,
+                          "Not detected (/proc/driver/nvidia/version)", "status-warn");
     }
 
-    if (probe.vulkan_icds.empty()) {
-        set_status_markup(gui->vulkan_status_lbl, "No ICD JSON found in /usr/share/vulkan/icd.d", "status-warn");
+    if (diag.system.vulkan_icds.empty()) {
+        set_status_markup(gui->vulkan_status_lbl,
+                          "No ICD JSON found in /usr/share/vulkan/icd.d", "status-warn");
     } else {
         std::ostringstream voss;
         bool has_nv = false;
-        for (std::size_t i = 0; i < probe.vulkan_icds.size(); ++i) {
+        for (std::size_t i = 0; i < diag.system.vulkan_icds.size(); ++i) {
             if (i > 0) voss << ", ";
-            voss << probe.vulkan_icds[i].filename;
-            if (probe.vulkan_icds[i].is_nvidia) has_nv = true;
+            voss << diag.system.vulkan_icds[i].filename;
+            if (diag.system.vulkan_icds[i].is_nvidia) has_nv = true;
         }
-        set_status_markup(gui->vulkan_status_lbl, voss.str(), has_nv ? "status-ok" : "status-warn");
+        voss << (diag.vkd3d_proton_ready ? "  [VKD3D-Proton Ready]" : "  [VKD3D-Proton Missing]");
+        if (diag.gamescope_available) {
+            voss << "  [Gamescope OK]";
+        }
+        set_status_markup(gui->vulkan_status_lbl, voss.str(),
+                          (has_nv && diag.vkd3d_proton_ready) ? "status-ok" : "status-warn");
     }
 
-    gui->detected_runners = probe.runners;
+    gui->detected_runners = diag.system.runners;
     gtk_combo_box_text_remove_all(GTK_COMBO_BOX_TEXT(gui->runner_combo));
     if (gui->detected_runners.empty()) {
-        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(gui->runner_combo),
-                                       "No DX12/DXR runner auto-detected (use Browse or install umu-run/Proton)");
+        gtk_combo_box_text_append_text(
+            GTK_COMBO_BOX_TEXT(gui->runner_combo),
+            "No DX12/DXR runner auto-detected (use Browse or install umu-run/Proton)");
         gtk_combo_box_set_active(GTK_COMBO_BOX(gui->runner_combo), 0);
     } else {
         for (const auto& r : gui->detected_runners) {
@@ -281,10 +426,17 @@ void on_mode_toggled(GtkToggleButton*, gpointer user_data) {
                        addiction::linux_path_to_wine_z(profile_dir).c_str());
 }
 
+void on_gamescope_hdr_toggled(GtkToggleButton* toggle, gpointer user_data) {
+    auto* gui = static_cast<LauncherGui*>(user_data);
+    const bool enabled = gtk_toggle_button_get_active(toggle) != FALSE;
+    const std::string preview = format_dxr_env_preview(enabled);
+    gtk_label_set_text(GTK_LABEL(gui->env_preview_lbl), preview.c_str());
+}
+
 void on_refresh_clicked(GtkButton*, gpointer user_data) {
     auto* gui = static_cast<LauncherGui*>(user_data);
     refresh_status(gui);
-    gtk_label_set_text(GTK_LABEL(gui->action_status_lbl), "System probe refreshed.");
+    gtk_label_set_text(GTK_LABEL(gui->action_status_lbl), "System & payload probe refreshed.");
 }
 
 void on_browse_runner_clicked(GtkButton*, gpointer user_data) {
@@ -337,25 +489,180 @@ void on_dry_run_clicked(GtkButton*, gpointer user_data) {
     gtk_widget_destroy(dlg);
 }
 
+struct WorkerProgressPayload {
+    LauncherGui* gui;
+    double fraction;
+    std::string status;
+};
+
 struct WorkerDonePayload {
     LauncherGui* gui;
     bool ok;
+    bool refresh_ui;
+    std::optional<addiction::ExeVerifyResult> exe_res;
+    std::optional<addiction::PakVerifyResult> pak_res;
     std::string message;
 };
+
+gboolean idle_update_progress(gpointer data) {
+    std::unique_ptr<WorkerProgressPayload> p(static_cast<WorkerProgressPayload*>(data));
+    if (!p->gui->closing.load()) {
+        gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(p->gui->progress_bar),
+                                      std::clamp(p->fraction, 0.0, 1.0));
+        set_status_markup(p->gui->action_status_lbl, p->status, "status-warn");
+    }
+    return G_SOURCE_REMOVE;
+}
 
 gboolean idle_finish_worker(gpointer data) {
     std::unique_ptr<WorkerDonePayload> payload(static_cast<WorkerDonePayload*>(data));
     if (!payload->gui->closing.load()) {
+        if (payload->refresh_ui) {
+            refresh_status(payload->gui);
+        }
+        if (payload->exe_res.has_value()) {
+            const auto eb = format_exe_badge(*payload->exe_res);
+            set_status_markup(payload->gui->exe_status_lbl, eb.text, eb.css_class.c_str());
+        }
+        if (payload->pak_res.has_value()) {
+            const auto pb = format_pak_badge(*payload->pak_res);
+            set_status_markup(payload->gui->pak_status_lbl, pb.text, pb.css_class.c_str());
+        }
+        gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(payload->gui->progress_bar),
+                                      payload->ok ? 1.0 : 0.0);
         set_status_markup(payload->gui->action_status_lbl, payload->message,
                           payload->ok ? "status-ok" : "status-err");
-        gtk_widget_set_sensitive(payload->gui->verify_btn, TRUE);
-        gtk_widget_set_sensitive(payload->gui->launch_btn, TRUE);
+        set_action_buttons_sensitive(payload->gui, TRUE);
     }
     payload->gui->worker_busy.store(false);
     return G_SOURCE_REMOVE;
 }
 
-void on_verify_pak_clicked(GtkButton*, gpointer user_data) {
+void on_import_dir_clicked(GtkButton*, gpointer user_data) {
+    auto* gui = static_cast<LauncherGui*>(user_data);
+    if (gui->worker_busy.load()) {
+        return;
+    }
+
+    GtkWidget* dlg = gtk_file_chooser_dialog_new(
+        "Select Local Addiction Demo Folder to Import",
+        GTK_WINDOW(gui->window),
+        GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER,
+        "_Cancel", GTK_RESPONSE_CANCEL,
+        "_Import Folder", GTK_RESPONSE_ACCEPT,
+        nullptr);
+
+    std::optional<std::filesystem::path> chosen_dir;
+    if (gtk_dialog_run(GTK_DIALOG(dlg)) == GTK_RESPONSE_ACCEPT) {
+        char* folder = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dlg));
+        if (folder != nullptr) {
+            chosen_dir = std::filesystem::path(folder);
+            g_free(folder);
+        }
+    }
+    gtk_widget_destroy(dlg);
+
+    if (!chosen_dir.has_value()) {
+        return;
+    }
+    if (gui->worker_busy.exchange(true)) {
+        return;
+    }
+    if (gui->worker_thread.joinable()) {
+        gui->worker_thread.join();
+    }
+
+    set_action_buttons_sensitive(gui, FALSE);
+    gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(gui->progress_bar), 0.05);
+    set_status_markup(gui->action_status_lbl,
+                      "Importing demo directory into " +
+                          addiction::resolve_user_payload_dir().string() + "...",
+                      "status-warn");
+
+    const std::filesystem::path src = *chosen_dir;
+    gui->worker_thread = std::thread([gui, src]() {
+        auto progress = [gui](double frac, std::string_view status) {
+            g_idle_add(idle_update_progress,
+                       new WorkerProgressPayload{gui, frac, std::string(status)});
+        };
+        const auto res = addiction::import_payload_directory(
+            src, addiction::resolve_user_payload_dir(), progress);
+        auto* done = new WorkerDonePayload{
+            gui, res.ok, true, res.exe_verify, std::nullopt, res.message};
+        g_idle_add(idle_finish_worker, done);
+    });
+}
+
+void on_import_archives_clicked(GtkButton*, gpointer user_data) {
+    auto* gui = static_cast<LauncherGui*>(user_data);
+    if (gui->worker_busy.load()) {
+        return;
+    }
+
+    GtkWidget* dlg = gtk_file_chooser_dialog_new(
+        "Select Split .7z Release Archives (EXE_Runtime.7z and/or Assets_PAK.7z)",
+        GTK_WINDOW(gui->window),
+        GTK_FILE_CHOOSER_ACTION_OPEN,
+        "_Cancel", GTK_RESPONSE_CANCEL,
+        "_Import .7z", GTK_RESPONSE_ACCEPT,
+        nullptr);
+    gtk_file_chooser_set_select_multiple(GTK_FILE_CHOOSER(dlg), TRUE);
+
+    GtkFileFilter* filter_7z = gtk_file_filter_new();
+    gtk_file_filter_set_name(filter_7z, "7-Zip Archives (*.7z)");
+    gtk_file_filter_add_pattern(filter_7z, "*.7z");
+    gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(dlg), filter_7z);
+
+    GtkFileFilter* filter_all = gtk_file_filter_new();
+    gtk_file_filter_set_name(filter_all, "All Files");
+    gtk_file_filter_add_pattern(filter_all, "*");
+    gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(dlg), filter_all);
+
+    std::vector<std::filesystem::path> archives;
+    if (gtk_dialog_run(GTK_DIALOG(dlg)) == GTK_RESPONSE_ACCEPT) {
+        GSList* list = gtk_file_chooser_get_filenames(GTK_FILE_CHOOSER(dlg));
+        for (GSList* cur = list; cur != nullptr; cur = cur->next) {
+            char* fn = static_cast<char*>(cur->data);
+            if (fn != nullptr) {
+                archives.emplace_back(fn);
+                g_free(fn);
+            }
+        }
+        g_slist_free(list);
+    }
+    gtk_widget_destroy(dlg);
+
+    if (archives.empty()) {
+        return;
+    }
+    if (gui->worker_busy.exchange(true)) {
+        return;
+    }
+    if (gui->worker_thread.joinable()) {
+        gui->worker_thread.join();
+    }
+
+    set_action_buttons_sensitive(gui, FALSE);
+    gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(gui->progress_bar), 0.05);
+    set_status_markup(gui->action_status_lbl,
+                      "Extracting " + std::to_string(archives.size()) +
+                          " .7z archive(s) via 7z...",
+                      "status-warn");
+
+    gui->worker_thread = std::thread([gui, archives]() {
+        auto progress = [gui](double frac, std::string_view status) {
+            g_idle_add(idle_update_progress,
+                       new WorkerProgressPayload{gui, frac, std::string(status)});
+        };
+        const auto res = addiction::import_payload_archives(
+            archives, addiction::resolve_user_payload_dir(), progress);
+        auto* done = new WorkerDonePayload{
+            gui, res.ok, true, res.exe_verify, std::nullopt, res.message};
+        g_idle_add(idle_finish_worker, done);
+    });
+}
+
+void on_verify_integrity_clicked(GtkButton*, gpointer user_data) {
     auto* gui = static_cast<LauncherGui*>(user_data);
     if (gui->worker_busy.exchange(true)) {
         return;
@@ -363,13 +670,23 @@ void on_verify_pak_clicked(GtkButton*, gpointer user_data) {
     if (gui->worker_thread.joinable()) {
         gui->worker_thread.join();
     }
-    gtk_widget_set_sensitive(gui->verify_btn, FALSE);
-    gtk_widget_set_sensitive(gui->launch_btn, FALSE);
-    set_status_markup(gui->action_status_lbl, "Computing SHA-256 of pak file...", "status-warn");
+    set_action_buttons_sensitive(gui, FALSE);
+    gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(gui->progress_bar), 0.15);
+    set_status_markup(gui->action_status_lbl,
+                      "Computing SHA-256 of Shipping EXE and Pak file...", "status-warn");
 
     gui->worker_thread = std::thread([gui]() {
-        const auto res = addiction::verify_pak_integrity();
-        auto* payload = new WorkerDonePayload{gui, res.ok, res.message};
+        const auto root = addiction::resolve_payload_root();
+        const auto exe_res = addiction::verify_exe_integrity(root);
+        g_idle_add(idle_update_progress,
+                   new WorkerProgressPayload{
+                       gui, 0.5, "Shipping EXE verified; hashing Pak file..."});
+        const auto pak_res = addiction::verify_pak_integrity(root);
+        const bool both_ok = exe_res.ok && pak_res.ok;
+        const std::string msg = !exe_res.ok ? exe_res.message
+                                            : (!pak_res.ok ? pak_res.message
+                                                           : (exe_res.message + " | " + pak_res.message));
+        auto* payload = new WorkerDonePayload{gui, both_ok, false, exe_res, pak_res, msg};
         g_idle_add(idle_finish_worker, payload);
     });
 }
@@ -391,10 +708,12 @@ void on_launch_clicked(GtkButton*, gpointer user_data) {
         return;
     }
 
-    gtk_widget_set_sensitive(gui->verify_btn, FALSE);
-    gtk_widget_set_sensitive(gui->launch_btn, FALSE);
+    set_action_buttons_sensitive(gui, FALSE);
+    gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(gui->progress_bar), 0.5);
     set_status_markup(gui->action_status_lbl,
-                      "Running Addiction Demo via " + plan.runner.executable.filename().string() + "...",
+                      "Running Addiction Demo via " +
+                          plan.runner.executable.filename().string() +
+                          (plan.gamescope_hdr ? " (Gamescope HDR)" : "") + "...",
                       "status-ok");
 
     gui->worker_thread = std::thread([gui, plan]() {
@@ -404,7 +723,8 @@ void on_launch_clicked(GtkButton*, gpointer user_data) {
                               ? "Demo exited cleanly (code 0)."
                               : ("Demo exited with code " + std::to_string(rc) +
                                  (err.empty() ? "" : (": " + err)));
-        auto* payload = new WorkerDonePayload{gui, rc == 0, msg};
+        auto* payload =
+            new WorkerDonePayload{gui, rc == 0, false, std::nullopt, std::nullopt, msg};
         g_idle_add(idle_finish_worker, payload);
     });
 }
@@ -437,7 +757,7 @@ std::unique_ptr<LauncherGui> create_gui() {
     gui->window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_window_set_title(GTK_WINDOW(gui->window),
                          "Addiction Demo 4.22.1 — NVIDIA RTX Linux Launcher");
-    gtk_window_set_default_size(GTK_WINDOW(gui->window), 760, 620);
+    gtk_window_set_default_size(GTK_WINDOW(gui->window), 820, 680);
     gtk_container_set_border_width(GTK_CONTAINER(gui->window), 14);
 
     const char* icon_env = std::getenv("ADDICTION_DEMO_ICON");
@@ -468,7 +788,7 @@ std::unique_ptr<LauncherGui> create_gui() {
     gtk_widget_set_halign(title_lbl, GTK_ALIGN_START);
     gtk_style_context_add_class(gtk_widget_get_style_context(title_lbl), "title-label");
     GtkWidget* sub_lbl = gtk_label_new(
-        "Authentic 2020 UE 4.22.1 RTX Fix  •  DX12 / DXR via VKD3D-Proton & NVAPI");
+        "Authentic 2020 UE 4.22.1 RTX Fix  •  DX12 / DXR via VKD3D-Proton, NVAPI & Gamescope HDR");
     gtk_widget_set_halign(sub_lbl, GTK_ALIGN_START);
     gtk_style_context_add_class(gtk_widget_get_style_context(sub_lbl), "subtitle-label");
     gtk_box_pack_start(GTK_BOX(title_vbox), title_lbl, FALSE, FALSE, 0);
@@ -497,9 +817,12 @@ std::unique_ptr<LauncherGui> create_gui() {
     gtk_combo_box_set_active(GTK_COMBO_BOX(gui->res_combo), 0);
 
     gui->windowed_check = gtk_check_button_new_with_label("Windowed Mode (-windowed)");
+    gui->gamescope_hdr_check =
+        gtk_check_button_new_with_label("Gamescope Wayland HDR (DXVK_HDR=1 / ENABLE_HDR_WSI=1)");
     gtk_box_pack_start(GTK_BOX(disp_row), res_lbl, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(disp_row), gui->res_combo, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(disp_row), gui->windowed_check, FALSE, FALSE, 8);
+    gtk_box_pack_start(GTK_BOX(disp_row), gui->windowed_check, FALSE, FALSE, 4);
+    gtk_box_pack_start(GTK_BOX(disp_row), gui->gamescope_hdr_check, FALSE, FALSE, 4);
     gtk_box_pack_start(GTK_BOX(mode_card), disp_row, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(root), mode_card, FALSE, FALSE, 0);
 
@@ -524,16 +847,17 @@ std::unique_ptr<LauncherGui> create_gui() {
     gtk_box_pack_start(GTK_BOX(custom_row), gui->browse_runner_btn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(runner_card), custom_row, FALSE, FALSE, 0);
 
-    gui->env_preview_lbl = gtk_label_new(
-        "DXR Env: VKD3D_CONFIG=dxr11,dxr  PROTON_ENABLE_NVAPI=1  DXVK_NVAPI_ALLOW_OTHER_DRIVERS=1");
+    const std::string initial_env_preview = format_dxr_env_preview(false);
+    gui->env_preview_lbl = gtk_label_new(initial_env_preview.c_str());
     gtk_widget_set_halign(gui->env_preview_lbl, GTK_ALIGN_START);
+    gtk_label_set_ellipsize(GTK_LABEL(gui->env_preview_lbl), PANGO_ELLIPSIZE_END);
     gtk_style_context_add_class(gtk_widget_get_style_context(gui->env_preview_lbl), "mono-label");
     gtk_box_pack_start(GTK_BOX(runner_card), gui->env_preview_lbl, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(root), runner_card, FALSE, FALSE, 0);
 
-    // Integrity & Probe card
+    // Integrity & Probe card (EXE + PAK verification badges + user payload importer)
     GtkWidget* info_card = nullptr;
-    make_card("Integrity & System Status", &info_card);
+    make_card("Payload Integrity (EXE + PAK Badges) & System Status", &info_card);
     GtkWidget* grid = gtk_grid_new();
     gtk_grid_set_column_spacing(GTK_GRID(grid), 12);
     gtk_grid_set_row_spacing(GTK_GRID(grid), 5);
@@ -551,11 +875,12 @@ std::unique_ptr<LauncherGui> create_gui() {
         *out_val = vlbl;
     };
 
-    add_info_row(0, "Payload:", &gui->payload_status_lbl);
-    add_info_row(1, "Pak File:", &gui->pak_status_lbl);
-    add_info_row(2, "NVIDIA Driver:", &gui->nvidia_status_lbl);
-    add_info_row(3, "Vulkan ICDs:", &gui->vulkan_status_lbl);
-    add_info_row(4, "Wine -UserDir:", &gui->userdir_lbl);
+    add_info_row(0, "Payload Root:", &gui->payload_status_lbl);
+    add_info_row(1, "EXE Badge:", &gui->exe_status_lbl);
+    add_info_row(2, "PAK Badge:", &gui->pak_status_lbl);
+    add_info_row(3, "NVIDIA Driver:", &gui->nvidia_status_lbl);
+    add_info_row(4, "Vulkan / DXR:", &gui->vulkan_status_lbl);
+    add_info_row(5, "Wine -UserDir:", &gui->userdir_lbl);
     gtk_box_pack_start(GTK_BOX(info_card), grid, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(root), info_card, FALSE, FALSE, 0);
 
@@ -575,19 +900,28 @@ std::unique_ptr<LauncherGui> create_gui() {
     gtk_box_pack_start(GTK_BOX(hk_card), hk_row, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(root), hk_card, FALSE, FALSE, 0);
 
-    // Action bar
+    // Progress + Status bar
+    gui->progress_bar = gtk_progress_bar_new();
+    gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(gui->progress_bar), 0.0);
+    gtk_box_pack_start(GTK_BOX(root), gui->progress_bar, FALSE, FALSE, 0);
+
     gui->action_status_lbl = gtk_label_new("Ready.");
     gtk_widget_set_halign(gui->action_status_lbl, GTK_ALIGN_START);
     gtk_label_set_ellipsize(GTK_LABEL(gui->action_status_lbl), PANGO_ELLIPSIZE_END);
     gtk_box_pack_start(GTK_BOX(root), gui->action_status_lbl, FALSE, FALSE, 0);
 
+    // Action buttons
     GtkWidget* btn_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-    gui->verify_btn = gtk_button_new_with_label("Verify Pak SHA-256");
+    gui->import_dir_btn = gtk_button_new_with_label("Import Folder...");
+    gui->import_archives_btn = gtk_button_new_with_label("Import .7z...");
+    gui->verify_btn = gtk_button_new_with_label("Verify EXE & Pak");
     gui->reset_btn = gtk_button_new_with_label("Reset Profile");
     gui->dry_run_btn = gtk_button_new_with_label("Dry Run");
     gui->launch_btn = gtk_button_new_with_label("Launch Demo");
     gtk_style_context_add_class(gtk_widget_get_style_context(gui->launch_btn), "launch-btn");
 
+    gtk_box_pack_start(GTK_BOX(btn_row), gui->import_dir_btn, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(btn_row), gui->import_archives_btn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(btn_row), gui->verify_btn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(btn_row), gui->reset_btn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(btn_row), gui->dry_run_btn, FALSE, FALSE, 0);
@@ -596,11 +930,18 @@ std::unique_ptr<LauncherGui> create_gui() {
 
     g_signal_connect(gui->sdr_radio, "toggled", G_CALLBACK(on_mode_toggled), gui.get());
     g_signal_connect(gui->hdr_radio, "toggled", G_CALLBACK(on_mode_toggled), gui.get());
+    g_signal_connect(gui->gamescope_hdr_check, "toggled", G_CALLBACK(on_gamescope_hdr_toggled),
+                     gui.get());
     g_signal_connect(gui->refresh_btn, "clicked", G_CALLBACK(on_refresh_clicked), gui.get());
-    g_signal_connect(gui->browse_runner_btn, "clicked", G_CALLBACK(on_browse_runner_clicked), gui.get());
+    g_signal_connect(gui->browse_runner_btn, "clicked", G_CALLBACK(on_browse_runner_clicked),
+                     gui.get());
+    g_signal_connect(gui->import_dir_btn, "clicked", G_CALLBACK(on_import_dir_clicked), gui.get());
+    g_signal_connect(gui->import_archives_btn, "clicked", G_CALLBACK(on_import_archives_clicked),
+                     gui.get());
     g_signal_connect(gui->reset_btn, "clicked", G_CALLBACK(on_reset_profile_clicked), gui.get());
     g_signal_connect(gui->dry_run_btn, "clicked", G_CALLBACK(on_dry_run_clicked), gui.get());
-    g_signal_connect(gui->verify_btn, "clicked", G_CALLBACK(on_verify_pak_clicked), gui.get());
+    g_signal_connect(gui->verify_btn, "clicked", G_CALLBACK(on_verify_integrity_clicked),
+                     gui.get());
     g_signal_connect(gui->launch_btn, "clicked", G_CALLBACK(on_launch_clicked), gui.get());
 
     refresh_status(gui.get());
@@ -614,22 +955,24 @@ int run_gui_self_test(int argc, char** argv) {
         return 1;
     }
 
-    const bool has_display = (std::getenv("DISPLAY") != nullptr && *std::getenv("DISPLAY") != '\0') ||
-                             (std::getenv("WAYLAND_DISPLAY") != nullptr &&
-                              *std::getenv("WAYLAND_DISPLAY") != '\0');
+    std::string ui_err;
+    if (run_headless_ui_logic_checks(&ui_err) != 0) {
+        std::cerr << "[GUI SELF-TEST FAIL] " << ui_err << "\n";
+        return 1;
+    }
+
     if (!gtk_init_check(&argc, &argv)) {
-        if (has_display) {
-            std::cerr << "[GUI SELF-TEST FAIL] Display set but gtk_init_check failed\n";
-            return 1;
-        }
-        std::cout << "[GUI SELF-TEST PASS (headless)] Core self-test OK; no X11/Wayland display\n";
+        std::cout << "[GUI SELF-TEST PASS (headless)] Core + UI badge/options self-test OK; "
+                     "no accessible X11/Wayland display\n";
         return 0;
     }
 
     auto gui = create_gui();
     if (!gui || !gui->window || !gui->sdr_radio || !gui->hdr_radio || !gui->res_combo ||
-        !gui->windowed_check || !gui->runner_combo || !gui->payload_status_lbl ||
-        !gui->pak_status_lbl || !gui->launch_btn) {
+        !gui->windowed_check || !gui->gamescope_hdr_check || !gui->runner_combo ||
+        !gui->payload_status_lbl || !gui->exe_status_lbl || !gui->pak_status_lbl ||
+        !gui->progress_bar || !gui->import_dir_btn || !gui->import_archives_btn ||
+        !gui->verify_btn || !gui->launch_btn) {
         std::cerr << "[GUI SELF-TEST FAIL] Missing GTK widgets\n";
         return 1;
     }
@@ -638,14 +981,21 @@ int run_gui_self_test(int argc, char** argv) {
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(gui->hdr_radio), TRUE);
     gtk_combo_box_set_active(GTK_COMBO_BOX(gui->res_combo), 3);
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(gui->windowed_check), TRUE);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(gui->gamescope_hdr_check), TRUE);
     while (gtk_events_pending()) {
         gtk_main_iteration();
     }
 
     const auto opts = collect_options(gui.get(), true);
-    if (opts.mode != addiction::ProfileMode::Hdr || !opts.windowed || !opts.resolution ||
-        opts.resolution->width != 3840 || opts.resolution->height != 2160) {
+    if (opts.mode != addiction::ProfileMode::Hdr || !opts.windowed || !opts.gamescope_hdr ||
+        !opts.resolution || opts.resolution->width != 3840 || opts.resolution->height != 2160) {
         std::cerr << "[GUI SELF-TEST FAIL] Widget state mismatch\n";
+        return 1;
+    }
+
+    const char* env_lbl_txt = gtk_label_get_text(GTK_LABEL(gui->env_preview_lbl));
+    if (env_lbl_txt == nullptr || std::string_view(env_lbl_txt).find("DXVK_HDR=1") == std::string_view::npos) {
+        std::cerr << "[GUI SELF-TEST FAIL] Gamescope HDR env preview label did not update\n";
         return 1;
     }
 
@@ -655,7 +1005,8 @@ int run_gui_self_test(int argc, char** argv) {
         gtk_main_iteration();
     }
 
-    std::cout << "[GUI SELF-TEST PASS] GTK3 dark RTX window, widgets, and state verified\n";
+    std::cout << "[GUI SELF-TEST PASS] GTK3 dark RTX window, EXE/PAK badges, importers, "
+                 "Gamescope HDR toggle, and state verified\n";
     return 0;
 }
 

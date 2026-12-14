@@ -81,9 +81,22 @@
 仓库 [`linux/`](linux/) 目录提供基于 **C++26（`-std=c++26 -m64`）+ GTK3** 的原生 Linux 启动器与打包源码（MIT 协议）：
 
 - **组件**：
-  - `/usr/bin/addiction-demo-4.22`：CLI 与 Proton / `umu-run` / `wine64` + VKD3D-Proton（`VKD3D_CONFIG=dxr11,dxr`、`PROTON_ENABLE_NVAPI=1`、`DXVK_NVAPI_ALLOW_OTHER_DRIVERS=1`）DX12/DXR 启动编排器，自动初始化隔离可写配置 `~/.local/share/addiction-demo-4.22/SavedProfile`（或 `--hdr` 对应 `SavedHDRProfile`）并映射 Wine `Z:\` 路径。
-  - `/usr/bin/addiction-demo-4.22-gui`：GTK3 深色 RTX 风格图形启动器（SDR/HDR 模式切换、分辨率预设、Runner 自动探测/选择、包体完整性校验、配置文件重置与快捷键指引）。
-- **独立安装包** `addiction-demo-4.22_4.22.1-1_amd64.deb`（`1,408,440,924` 字节 / `1343.19 MiB`，已完整内嵌未修改的原版 UE 4.22.1 RTX 修复版程序与 `Addiction_Demo-WindowsNoEditor.pak`）：
+  - `/usr/bin/addiction-demo-4.22`：CLI 与 Proton / `umu-run` / `wine64` + VKD3D-Proton（`VKD3D_CONFIG=dxr11,dxr`、`PROTON_ENABLE_NVAPI=1`、`DXVK_NVAPI_ALLOW_OTHER_DRIVERS=1`）DX12/DXR 启动编排器：
+    - 支持多根目录资源发现（未设置 `ADDICTION_DEMO_ROOT` 时优先使用用户级可写目录 `~/.local/share/addiction-demo-4.22/payload`，否则回退 `/usr/lib/addiction-demo-4.22`）。
+    - 支持本地目录与分包 `.7z` 安全导入（`--import-dir <dir>`、`--import-archives <exe.7z> [pak.7z]`，通过 `fork/execve` 安全调用 `7z` 解压并自动校验目录结构与 `Addiction_Demo-Win64-Shipping.exe` RTX 修复版 SHA-256，主动识别未打补丁的 2020 原版 EXE 并给出 21 项 UAV DXR 屏障缺失告警）。
+    - 支持结构化 JSON 诊断输出（`--check --json`）与 Gamescope Wayland HDR 封装启动（`--gamescope-hdr`，自动导出 `DXVK_HDR=1`、`ENABLE_HDR_WSI=1` 并调用 `gamescope --hdr-enabled -f -W <w> -H <h> --`）。
+    - 自动初始化隔离可写配置 `~/.local/share/addiction-demo-4.22/SavedProfile`（或 `--hdr` / `--gamescope-hdr` 对应 `SavedHDRProfile`）并映射 Wine `Z:\` 路径。
+  - `/usr/bin/addiction-demo-4.22-gui`：GTK3 深色 RTX 风格图形启动器（SDR/HDR 模式切换、Gamescope HDR 开关、分辨率预设、Runner 自动探测/选择、本地目录与分包 `.7z` 图形化导入及进度条反馈、EXE 与 PAK 双重 SHA-256 校验徽章、无头安全的 `--self-test`、配置文件重置与快捷键指引）。
+- **轻量启动器包（Slim `.deb`）** `addiction-demo-4.22-slim_4.22.1-1_amd64.deb`（可通过 `bash linux/packaging/build_slim_deb.sh` 本地构建）：
+  - 安装后无需 root 写入 `/usr/lib`，直接结合第四节下载的两个分包导入到用户目录并检验启动：
+    ```bash
+    sudo apt install ./linux/build/addiction-demo-4.22-slim_4.22.1-1_amd64.deb
+    addiction-demo-4.22 --import-archives Addiction_Demo_UE4.22_RTX_Fix_EXE_Runtime.7z Addiction_Demo_UE4.22_Assets_PAK.7z
+    addiction-demo-4.22 --check --json
+    addiction-demo-4.22 --gamescope-hdr --res 3840x2160
+    ```
+  - 详见 [`linux/README.md`](linux/README.md)。
+- **完整内嵌一体包（Full `.deb`）** `addiction-demo-4.22_4.22.1-1_amd64.deb`（`1,408,440,924` 字节 / `1343.19 MiB`，已完整内嵌未修改的原版 UE 4.22.1 RTX 修复版程序与 `Addiction_Demo-WindowsNoEditor.pak`）：
   - **SHA-256**：`fc95d1cd487c3f7d5b97799cbcc18ff48e0e43a4bbdc58651a9fbff89d394b3e`
   - **安装与校验**：
     ```bash

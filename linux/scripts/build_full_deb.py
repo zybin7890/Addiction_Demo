@@ -173,6 +173,7 @@ def main() -> int:
     gui_bin = args.stage_dir / "bin" / "addiction-demo-4.22-gui"
     desktop_file = args.project_dir / "packaging" / "addiction-demo-4.22.desktop"
     icon_file = args.project_dir / "packaging" / "addiction-demo-4.22.png"
+    copyright_file = args.project_dir / "packaging" / "copyright"
 
     for p in [cli_bin, gui_bin, desktop_file, icon_file, GAME_SRC, SDR_PROFILE_SRC, HDR_PROFILE_SRC, DOC_SRC]:
         if not p.exists():
@@ -193,6 +194,7 @@ def main() -> int:
         ("./usr/bin/addiction-demo-4.22-gui", gui_bin, 0o755),
         ("./usr/share/applications/addiction-demo-4.22.desktop", desktop_file, 0o644),
         ("./usr/share/pixmaps/addiction-demo-4.22.png", icon_file, 0o644),
+        ("./usr/share/doc/addiction-demo-4.22/copyright", copyright_file if copyright_file.exists() else (DOC_SRC / "LICENSE"), 0o644),
         ("./usr/share/doc/addiction-demo-4.22/LICENSE", DOC_SRC / "LICENSE", 0o644),
         ("./usr/share/doc/addiction-demo-4.22/README.md", DOC_SRC / "README.md", 0o644),
     ]

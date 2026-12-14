@@ -5,6 +5,7 @@ set(CMAKE_CXX_STANDARD 26)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(CMAKE_SKIP_RPATH ON)
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(GTK3 REQUIRED IMPORTED_TARGET gtk+-3.0)
@@ -29,6 +30,7 @@ target_compile_options(addiction-demo-4.22 PRIVATE ${ADDICTION_CXX_FLAGS})
 add_executable(addiction-demo-4.22-gui
     src/gui_main.cpp
 )
+target_link_options(addiction-demo-4.22-gui PRIVATE LINKER:--as-needed)
 target_link_libraries(addiction-demo-4.22-gui PRIVATE addiction_core PkgConfig::GTK3)
 target_compile_options(addiction-demo-4.22-gui PRIVATE ${ADDICTION_CXX_FLAGS})
 
@@ -66,3 +68,25 @@ install(FILES packaging/addiction-demo-4.22.desktop
 install(FILES packaging/addiction-demo-4.22.png
     DESTINATION share/pixmaps
 )
+install(FILES packaging/copyright
+    DESTINATION share/doc/addiction-demo-4.22
+)
+install(FILES README.md
+    DESTINATION share/doc/addiction-demo-4.22
+)
+install(DIRECTORY packaging/profiles
+    DESTINATION share/addiction-demo-4.22
+)
+
+add_test(NAME test_gui_headless COMMAND ${CMAKE_COMMAND} -E env --unset=DISPLAY
+    --unset=WAYLAND_DISPLAY GDK_BACKEND=x11 $<TARGET_FILE:addiction-demo-4.22-gui> --self-test)
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME test_cli_import COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_import.py $<TARGET_FILE:addiction-demo-4.22>)
+    find_program(SEVEN_ZIP NAMES 7z 7za 7zz)
+    if(SEVEN_ZIP)
+        add_test(NAME test_cli_archives COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_import.py $<TARGET_FILE:addiction-demo-4.22> ${SEVEN_ZIP})
+    endif()
+endif()

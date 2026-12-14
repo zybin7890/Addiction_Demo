@@ -1,10 +1,35 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-WORK_DIR="${1:-/root/work-addiction}"
-BUILD_DIR="${WORK_DIR}/build"
-STAGE_DIR="${WORK_DIR}/slim-stage"
-DEB_OUT="${WORK_DIR}/addiction-demo-4.22-slim_4.22.1-1_amd64.deb"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+LINUX_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+REPO_ROOT="$(cd "${LINUX_DIR}/.." && pwd)"
+
+if [[ $# -ge 1 && -d "${1}/src/packaging" ]]; then
+    WORK_DIR="${1}"
+    BUILD_DIR="${WORK_DIR}/build"
+    STAGE_DIR="${WORK_DIR}/slim-stage"
+    DEB_OUT="${WORK_DIR}/addiction-demo-4.22-slim_4.22.1-1_amd64.deb"
+    PACKAGING_DIR="${WORK_DIR}/src/packaging"
+    SDR_PROFILES_DIR="${WORK_DIR}/assets/profiles/sdr/WindowsNoEditor"
+    HDR_PROFILES_DIR="${WORK_DIR}/assets/profiles/hdr/WindowsNoEditor"
+    DOC_README="${WORK_DIR}/assets/doc/README.md"
+    DOC_LICENSE="${WORK_DIR}/assets/doc/LICENSE"
+else
+    BUILD_DIR="${1:-${LINUX_DIR}/build}"
+    STAGE_DIR="${BUILD_DIR}/slim-stage"
+    DEB_OUT="${BUILD_DIR}/addiction-demo-4.22-slim_4.22.1-1_amd64.deb"
+    PACKAGING_DIR="${LINUX_DIR}/packaging"
+    SDR_PROFILES_DIR="${PACKAGING_DIR}/profiles/sdr"
+    HDR_PROFILES_DIR="${PACKAGING_DIR}/profiles/hdr"
+    DOC_README="${REPO_ROOT}/README.md"
+    DOC_LICENSE="${REPO_ROOT}/LICENSE"
+fi
+
+if [[ ! -x "${BUILD_DIR}/addiction-demo-4.22" || ! -x "${BUILD_DIR}/addiction-demo-4.22-gui" ]]; then
+    echo "Error: expected built Release binaries in ${BUILD_DIR}" >&2
+    exit 1
+fi
 
 rm -rf "${STAGE_DIR}"
 mkdir -p "${STAGE_DIR}/DEBIAN" \
@@ -22,23 +47,30 @@ install -m 0755 "${BUILD_DIR}/addiction-demo-4.22" "${STAGE_DIR}/usr/bin/addicti
 install -m 0755 "${BUILD_DIR}/addiction-demo-4.22-gui" "${STAGE_DIR}/usr/bin/addiction-demo-4.22-gui"
 strip --strip-unneeded "${STAGE_DIR}/usr/bin/addiction-demo-4.22" "${STAGE_DIR}/usr/bin/addiction-demo-4.22-gui"
 
-install -m 0644 "${WORK_DIR}/src/packaging/addiction-demo-4.22.desktop" \
+install -m 0644 "${PACKAGING_DIR}/addiction-demo-4.22.desktop" \
         "${STAGE_DIR}/usr/share/applications/addiction-demo-4.22.desktop"
-install -m 0644 "${WORK_DIR}/src/packaging/addiction-demo-4.22.png" \
+install -m 0644 "${PACKAGING_DIR}/addiction-demo-4.22.png" \
         "${STAGE_DIR}/usr/share/pixmaps/addiction-demo-4.22.png"
 
-cp -a "${WORK_DIR}/assets/profiles/sdr/WindowsNoEditor/." \
+cp -a "${SDR_PROFILES_DIR}/." \
       "${STAGE_DIR}/usr/share/addiction-demo-4.22/profiles/sdr/Saved/Config/WindowsNoEditor/"
-cp -a "${WORK_DIR}/assets/profiles/hdr/WindowsNoEditor/." \
+cp -a "${HDR_PROFILES_DIR}/." \
       "${STAGE_DIR}/usr/share/addiction-demo-4.22/profiles/hdr/Saved/Config/WindowsNoEditor/"
-install -m 0644 "${WORK_DIR}/assets/doc/README.md" "${STAGE_DIR}/usr/share/doc/addiction-demo-4.22/README.md"
-install -m 0644 "${WORK_DIR}/assets/doc/LICENSE" "${STAGE_DIR}/usr/share/doc/addiction-demo-4.22/LICENSE"
 
-# Tiny stub payload for slim VM verification
+if [[ -f "${PACKAGING_DIR}/copyright" ]]; then
+    install -m 0644 "${PACKAGING_DIR}/copyright" "${STAGE_DIR}/usr/share/doc/addiction-demo-4.22/copyright"
+else
+    install -m 0644 "${DOC_LICENSE}" "${STAGE_DIR}/usr/share/doc/addiction-demo-4.22/copyright"
+fi
+install -m 0644 "${DOC_README}" "${STAGE_DIR}/usr/share/doc/addiction-demo-4.22/README.md"
+install -m 0644 "${DOC_LICENSE}" "${STAGE_DIR}/usr/share/doc/addiction-demo-4.22/LICENSE"
+
+# Tiny stub payload for slim package verification (overridden by ~/.local/share/addiction-demo-4.22/payload on --import-*)
 printf 'MZ_STUB_MAIN_422' > "${STAGE_DIR}/usr/lib/addiction-demo-4.22/Addiction_Demo.exe"
 printf 'MZ_STUB_SHIP_422' > "${STAGE_DIR}/usr/lib/addiction-demo-4.22/Addiction_Demo/Binaries/Win64/Addiction_Demo-Win64-Shipping.exe"
 printf 'UE4_STUB_PAK_422_SLIM_VERIFICATION' > "${STAGE_DIR}/usr/lib/addiction-demo-4.22/Addiction_Demo/Content/Paks/Addiction_Demo-WindowsNoEditor.pak"
 
+chmod 0755 "${STAGE_DIR}"
 find "${STAGE_DIR}/usr" -type d -exec chmod 0755 {} +
 find "${STAGE_DIR}/usr" -type f ! -path "${STAGE_DIR}/usr/bin/*" -exec chmod 0644 {} +
 
@@ -69,11 +101,13 @@ Priority: optional
 Architecture: amd64
 Installed-Size: ${INSTALLED_SIZE}
 Maintainer: zybin7890 <zybin7890@users.noreply.github.com>
+Homepage: https://github.com/zybin7890/Addiction_Demo
 Depends: ${SHLIB_DEPS}
-Recommends: wine64 | umu-launcher, vulkan-tools
-Description: Authentic UE 4.22.1 Addiction Fuka Real-Time Ray Tracing Demo (Slim VM Test)
+Recommends: 7zip | p7zip-full, wine64 | umu-launcher, gamescope, vulkan-tools
+Description: Authentic UE 4.22.1 Addiction Fuka Real-Time Ray Tracing Demo Launcher
  Native 64-bit C++26 Linux CLI and GTK3 launcher orchestrating the authentic
- UE 4.22.1 NVIDIA RTX Fix release via Proton/umu-run/Wine + VKD3D-Proton.
+ UE 4.22.1 NVIDIA RTX Fix release via Proton/umu-run/Wine + VKD3D-Proton,
+ with split .7z user-payload importer, JSON diagnostics, and Gamescope HDR.
 EOF
 
 cat > "${STAGE_DIR}/DEBIAN/postinst" <<'EOF'
@@ -103,5 +137,6 @@ chmod 0644 "${STAGE_DIR}/DEBIAN/md5sums"
 chmod 0644 "${STAGE_DIR}/DEBIAN/control"
 
 dpkg-deb --root-owner-group -Zgzip --build "${STAGE_DIR}" "${DEB_OUT}"
+rm -rf "${STAGE_DIR}"
 echo "Built slim deb: ${DEB_OUT}"
 echo "SHLIB_DEPS=${SHLIB_DEPS}"
