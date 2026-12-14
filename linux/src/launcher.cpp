@@ -1157,7 +1157,12 @@ PayloadCheckResult check_payload(const std::filesystem::path& root) {
         } else {
             all_ok = false;
             if (result.error.empty()) {
-                result.error = "Missing required payload file: " + full.string();
+                result.error =
+                    "No complete Addiction Demo payload at " + root.string() + " (missing " +
+                    std::string(rel) +
+                    "). Run 'addiction-demo-4.22 --import-dir <dir>' or 'addiction-demo-4.22 "
+                    "--import-archives <exe.7z> <pak.7z>' (or import via the GTK3 GUI) to "
+                    "populate ~/.local/share/addiction-demo-4.22/payload.";
             }
         }
         result.entries.push_back(std::move(entry));
@@ -1175,17 +1180,7 @@ ExeVerifyResult classify_shipping_exe_sha256(std::string_view sha256_hex,
     res.size_bytes = size_bytes;
     res.sha256_hex = to_lower(sha256_hex);
 
-    const std::string authentic_hash =
-        getenv_nonempty("ADDICTION_TEST_AUTHENTIC_EXE_SHA256")
-            .transform([](const std::string& s) { return to_lower(s); })
-            .value_or(std::string(kAuthenticShippingExeSha256));
-
-    const std::string unpatched_hash =
-        getenv_nonempty("ADDICTION_TEST_UNPATCHED_EXE_SHA256")
-            .transform([](const std::string& s) { return to_lower(s); })
-            .value_or(std::string(kUnpatched2020ShippingExeSha256));
-
-    if (res.sha256_hex == authentic_hash) {
+    if (res.sha256_hex == kAuthenticShippingExeSha256) {
         res.ok = true;
         res.variant = ExeVariant::AuthenticRtxFix;
         res.authentic_rtx_fix_match = true;
@@ -1196,7 +1191,7 @@ ExeVerifyResult classify_shipping_exe_sha256(std::string_view sha256_hex,
         return res;
     }
 
-    if (res.sha256_hex == unpatched_hash) {
+    if (res.sha256_hex == kUnpatched2020ShippingExeSha256) {
         res.ok = false;
         res.variant = ExeVariant::Unpatched2020;
         res.authentic_rtx_fix_match = false;
@@ -1212,24 +1207,33 @@ ExeVerifyResult classify_shipping_exe_sha256(std::string_view sha256_hex,
     }
 
     res.variant = ExeVariant::CustomOrStub;
-    if (auto expected_env = getenv_nonempty("ADDICTION_EXPECT_EXE_SHA256")) {
-        if (to_lower(*expected_env) != res.sha256_hex) {
-            res.ok = false;
-            res.message = "Shipping EXE SHA-256 mismatch against ADDICTION_EXPECT_EXE_SHA256: got " +
-                          res.sha256_hex;
-            return res;
-        }
-    }
-
     if (getenv_nonempty("ADDICTION_STRICT_EXE") == std::optional<std::string>("1")) {
         res.ok = false;
         res.message = "Strict mode: non-authentic Shipping EXE (SHA-256=" + res.sha256_hex + ")";
         return res;
     }
 
-    res.ok = true;
-    res.message = "Custom/stub Shipping EXE readable (" + std::to_string(res.size_bytes) +
-                  " bytes, SHA-256=" + res.sha256_hex + ")";
+    if (auto expected_env = getenv_nonempty("ADDICTION_EXPECT_EXE_SHA256")) {
+        if (to_lower(*expected_env) == res.sha256_hex) {
+            res.ok = true;
+            res.message = "Custom Shipping EXE verified via ADDICTION_EXPECT_EXE_SHA256 (" +
+                          std::to_string(res.size_bytes) + " bytes, SHA-256=" + res.sha256_hex +
+                          ")";
+            return res;
+        }
+        res.ok = false;
+        res.message = "Shipping EXE SHA-256 mismatch against ADDICTION_EXPECT_EXE_SHA256: got " +
+                      res.sha256_hex;
+        return res;
+    }
+
+    res.ok = false;
+    res.message =
+        "Unrecognized Shipping EXE SHA-256 (" + res.sha256_hex +
+        "); expected authentic UE 4.22.1 RTX Fix (" + std::string(kAuthenticShippingExeSha256) +
+        "). Import Addiction_Demo_UE4.22_RTX_Fix_EXE_Runtime.7z or set "
+        "ADDICTION_EXPECT_EXE_SHA256=" +
+        res.sha256_hex + " to opt in to a custom executable.";
     return res;
 }
 
@@ -2143,11 +2147,8 @@ int run_core_self_test(std::string* out_report) {
         return fail("parse_resolution accepted invalid string");
     }
 
-    // 3. Authentic RTX Fix vs Unpatched 2020 EXE SHA-256 classification
+    // 3. Authentic RTX Fix vs Unpatched 2020 vs Unrecognized EXE SHA-256 classification
     {
-        EnvRestoreGuard clean_hash_env;
-        clean_hash_env.set("ADDICTION_TEST_AUTHENTIC_EXE_SHA256", nullptr);
-        clean_hash_env.set("ADDICTION_TEST_UNPATCHED_EXE_SHA256", nullptr);
         const auto patched = classify_shipping_exe_sha256(kAuthenticShippingExeSha256, 65000000);
         if (!patched.ok || !patched.authentic_rtx_fix_match || patched.is_unpatched_2020_exe) {
             return fail("Authentic RTX-fixed EXE SHA-256 classification failed");
@@ -2157,6 +2158,13 @@ int run_core_self_test(std::string* out_report) {
         if (unpatched.ok || !unpatched.is_unpatched_2020_exe ||
             unpatched.message.find("21") == std::string::npos) {
             return fail("Unpatched 2020 EXE SHA-256 warning detection failed");
+        }
+        EnvRestoreGuard clean_expect;
+        clean_expect.set("ADDICTION_EXPECT_EXE_SHA256", nullptr);
+        const auto unknown = classify_shipping_exe_sha256(
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", 1024);
+        if (unknown.ok || unknown.message.find("Unrecognized Shipping EXE") == std::string::npos) {
+            return fail("Unrecognized EXE SHA-256 should be rejected by default");
         }
     }
 
@@ -2210,7 +2218,6 @@ int run_core_self_test(std::string* out_report) {
     EnvRestoreGuard env;
     for (const char* name : {"ADDICTION_STRICT_EXE", "ADDICTION_EXPECT_EXE_SHA256",
                              "ADDICTION_EXPECT_PAK_SHA256", "ADDICTION_STRICT_PAK",
-                             "ADDICTION_TEST_AUTHENTIC_EXE_SHA256", "ADDICTION_TEST_UNPATCHED_EXE_SHA256",
                              "ADDICTION_GAMESCOPE_BIN", "ADDICTION_DEMO_ROOT"}) {
         env.set(name, nullptr);
     }
@@ -2219,6 +2226,23 @@ int run_core_self_test(std::string* out_report) {
     env.set("HOME", home_dir.c_str());
     env.set("XDG_DATA_HOME", nullptr);
     env.set("PATH", bin_dir.c_str());
+
+    // Without user payload or system payload, check_payload must report import guidance
+    const auto empty_check = check_payload();
+    if (empty_check.ok || empty_check.error.find("--import-dir") == std::string::npos) {
+        return fail("Empty slim layout did not report import guidance");
+    }
+
+    // Without ADDICTION_EXPECT_EXE_SHA256, importing a synthetic non-authentic EXE must fail
+    if (import_payload_directory(src_demo_dir).ok) {
+        return fail("Synthetic non-authentic EXE should not pass import without opt-in");
+    }
+
+    const auto stub_exe_sha = compute_file_sha256(src_demo_dir / kRelShippingExe);
+    if (!stub_exe_sha.has_value()) {
+        return fail("Failed to hash synthetic test Shipping EXE");
+    }
+    env.set("ADDICTION_EXPECT_EXE_SHA256", stub_exe_sha->c_str());
 
     const auto imp = import_payload_directory(src_demo_dir);
     if (!imp.ok) {

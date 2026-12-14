@@ -202,6 +202,8 @@ void test_full_mock_flow() {
     write_file(payload / addiction::kRelMainExe, "MZ_MAIN");
     write_file(payload / addiction::kRelShippingExe, "MZ_SHIP");
     write_file(payload / addiction::kRelPakFile, "MOCK_PAK_CONTENTS_422");
+    const auto mock_ship_sha = addiction::compute_file_sha256(payload / addiction::kRelShippingExe);
+    CHECK(mock_ship_sha.has_value());
 
     write_file(share / "profiles/sdr/Saved/Config/WindowsNoEditor/Engine.ini",
                "[Core.System]\nPaths=../../../Engine/Content\n");
@@ -234,6 +236,7 @@ void test_full_mock_flow() {
     EnvGuard g_nv("ADDICTION_NVIDIA_VERSION_FILE", nv_ver.string());
     EnvGuard g_steam("ADDICTION_STEAM_ROOT", steam.string());
     EnvGuard g_vkd3d("ADDICTION_VKD3D_PROTON_DIR", vkd3d.string());
+    EnvGuard g_expect_exe("ADDICTION_EXPECT_EXE_SHA256", *mock_ship_sha);
 
     // 1. Payload integrity & pak hash
     const auto pcheck = addiction::check_payload();
@@ -381,10 +384,10 @@ void test_user_payload_fallback() {
 }
 
 void test_exe_sha256_detection() {
-    // 1. Test exact production SHA-256 constants (RTX-fixed vs unpatched 2020 EXE)
+    // 1. Test exact production SHA-256 constants (RTX-fixed vs unpatched 2020 vs unrecognized EXE)
     {
-        EnvGuard g1("ADDICTION_TEST_AUTHENTIC_EXE_SHA256");
-        EnvGuard g2("ADDICTION_TEST_UNPATCHED_EXE_SHA256");
+        EnvGuard g_no_expect("ADDICTION_EXPECT_EXE_SHA256");
+        EnvGuard g_no_strict("ADDICTION_STRICT_EXE");
 
         const auto fixed = addiction::classify_shipping_exe_sha256(
             "c58224118d821ff64de92ef975fb3a52e1a27ecd9291cd2145a1684454a9c550", 65432100,
@@ -406,9 +409,16 @@ void test_exe_sha256_detection() {
         CHECK(unpatched.message.find("21") != std::string::npos);
         CHECK(unpatched.message.find("UAV") != std::string::npos);
         CHECK(unpatched.message.find("RTX 40/50") != std::string::npos);
+
+        const auto unrecognized = addiction::classify_shipping_exe_sha256(
+            "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff", 16,
+            "/payload/Addiction_Demo-Win64-Shipping.exe");
+        CHECK(!unrecognized.ok);
+        CHECK(unrecognized.variant == addiction::ExeVariant::CustomOrStub);
+        CHECK(unrecognized.message.find("Unrecognized Shipping EXE") != std::string::npos);
     }
 
-    // 2. End-to-end file hashing via verify_exe_integrity() and launch blocker on unpatched 2020 EXE
+    // 2. End-to-end file hashing via verify_exe_integrity() and launch blocker without opt-in
     const std::filesystem::path root =
         std::filesystem::temp_directory_path() /
         ("addiction-ctest-exehash-" + std::to_string(::getpid()));
@@ -426,17 +436,15 @@ void test_exe_sha256_detection() {
     const auto home = root / "home";
     const auto share = root / "share";
 
-    const std::string unpatched_bytes = "MZ_2020_ORIGINAL_MISSING_21_UAV_DXR_BARRIERS";
-    const std::string patched_bytes = "MZ_2026_RTX_FIX_WITH_21_BIDIRECTIONAL_UAV_BARRIERS";
+    const std::string unknown_bytes = "MZ_UNRECOGNIZED_OR_STUB_EXE";
+    const std::string custom_optin_bytes = "MZ_CUSTOM_DEV_BUILD_WITH_EXPLICIT_OPT_IN";
 
-    write_file(root / "sample_unpatched.bin", unpatched_bytes);
-    write_file(root / "sample_patched.bin", patched_bytes);
-    const auto unpatched_sha = addiction::compute_file_sha256(root / "sample_unpatched.bin");
-    const auto patched_sha = addiction::compute_file_sha256(root / "sample_patched.bin");
-    CHECK(unpatched_sha.has_value() && patched_sha.has_value());
+    write_file(root / "sample_custom.bin", custom_optin_bytes);
+    const auto custom_sha = addiction::compute_file_sha256(root / "sample_custom.bin");
+    CHECK(custom_sha.has_value());
 
-    EnvGuard g_auth("ADDICTION_TEST_AUTHENTIC_EXE_SHA256", *patched_sha);
-    EnvGuard g_unp("ADDICTION_TEST_UNPATCHED_EXE_SHA256", *unpatched_sha);
+    EnvGuard g_no_expect("ADDICTION_EXPECT_EXE_SHA256");
+    EnvGuard g_no_strict("ADDICTION_STRICT_EXE");
     EnvGuard g_root("ADDICTION_DEMO_ROOT", payload.string());
     EnvGuard g_home("HOME", home.string());
     EnvGuard g_share("ADDICTION_DEMO_SHARE", share.string());
@@ -444,30 +452,94 @@ void test_exe_sha256_detection() {
 
     write_file(bin / "umu-run", "#!/bin/sh\nexit 0\n", true);
     write_file(payload / addiction::kRelMainExe, "MZ_LAUNCHER");
-    write_file(payload / addiction::kRelShippingExe, unpatched_bytes);
+    write_file(payload / addiction::kRelShippingExe, unknown_bytes);
     write_file(payload / addiction::kRelPakFile, "PAK_DATA");
 
-    const auto res_unpatched = addiction::verify_exe_integrity();
-    CHECK(!res_unpatched.ok);
-    CHECK(res_unpatched.is_unpatched_2020_exe);
-    CHECK(res_unpatched.message.find("21 UAV DXR") != std::string::npos);
+    const auto res_unknown = addiction::verify_exe_integrity();
+    CHECK(!res_unknown.ok);
+    CHECK(res_unknown.message.find("Unrecognized Shipping EXE") != std::string::npos);
 
-    // Launch plan must refuse unpatched 2020 EXE with diagnostic message
+    // Launch plan must refuse unrecognized EXE by default
     addiction::LaunchOptions opts;
     opts.dry_run = true;
     const auto blocked_plan = addiction::build_launch_plan(opts, true);
     CHECK(!blocked_plan.ok);
-    CHECK(blocked_plan.error.find("21 UAV DXR") != std::string::npos);
+    CHECK(blocked_plan.error.find("Unrecognized Shipping EXE") != std::string::npos);
 
-    // Replace with RTX-fixed EXE -> verify_exe_integrity & build_launch_plan succeed
-    write_file(payload / addiction::kRelShippingExe, patched_bytes);
-    const auto res_patched = addiction::verify_exe_integrity();
-    CHECK(res_patched.ok);
-    CHECK(res_patched.authentic_rtx_fix_match);
-    CHECK(!res_patched.is_unpatched_2020_exe);
+    // Explicit opt-in via ADDICTION_EXPECT_EXE_SHA256 succeeds (unless ADDICTION_STRICT_EXE=1)
+    write_file(payload / addiction::kRelShippingExe, custom_optin_bytes);
+    EnvGuard g_expect("ADDICTION_EXPECT_EXE_SHA256", *custom_sha);
+    const auto res_optin = addiction::verify_exe_integrity();
+    CHECK(res_optin.ok);
+    CHECK(res_optin.variant == addiction::ExeVariant::CustomOrStub);
+    CHECK(!res_optin.authentic_rtx_fix_match);
 
     const auto ok_plan = addiction::build_launch_plan(opts, true);
     CHECK(ok_plan.ok);
+
+    EnvGuard g_strict("ADDICTION_STRICT_EXE", "1");
+    CHECK(!addiction::verify_exe_integrity().ok);
+}
+
+void test_installed_slim_layout(const std::filesystem::path& cli_bin) {
+    CHECK(std::filesystem::exists(cli_bin));
+
+    const std::filesystem::path root =
+        std::filesystem::temp_directory_path() /
+        ("addiction-ctest-slim-" + std::to_string(::getpid()));
+    std::filesystem::remove_all(root);
+    struct Cleanup {
+        std::filesystem::path p;
+        ~Cleanup() {
+            std::error_code ec;
+            std::filesystem::remove_all(p, ec);
+        }
+    } cleanup{root};
+
+    const auto home = root / "empty_home";
+    const auto slim_sys_payload = root / "usr/lib/addiction-demo-4.22";
+    const auto bin = root / "bin";
+    std::filesystem::create_directories(home);
+    write_file(slim_sys_payload / "README.payload.txt",
+               "Slim package marker without bundled game binaries.\n");
+    write_file(bin / "umu-run", "#!/bin/sh\nexit 0\n", true);
+
+    EnvGuard g_unset_root("ADDICTION_DEMO_ROOT");
+    EnvGuard g_unset_expect("ADDICTION_EXPECT_EXE_SHA256");
+    EnvGuard g_unset_strict("ADDICTION_STRICT_EXE");
+    EnvGuard g_sys("ADDICTION_SYSTEM_PAYLOAD_ROOT", slim_sys_payload.string());
+    EnvGuard g_home("HOME", home.string());
+    EnvGuard g_xdg("XDG_DATA_HOME");
+    EnvGuard g_path("PATH", bin.string());
+
+    // 1. Fresh slim install (no user payload, no stubs in /usr/lib) -> non-zero exit + import guidance
+    const auto chk_txt = run_process_capture(cli_bin, {"--check"});
+    CHECK(chk_txt.exit_code != 0);
+    CHECK(chk_txt.stdout_text.find("Payload Status: FAILED") != std::string::npos);
+    CHECK(chk_txt.stdout_text.find("--import-dir") != std::string::npos);
+    CHECK(chk_txt.stdout_text.find("--import-archives") != std::string::npos);
+
+    const auto chk_json = run_process_capture(cli_bin, {"--check", "--json"});
+    CHECK(chk_json.exit_code != 0);
+    CHECK(chk_json.stdout_text.find("\"ok\": false") != std::string::npos);
+    CHECK(chk_json.stdout_text.find("--import-archives") != std::string::npos);
+
+    const auto dry = run_process_capture(cli_bin, {"--dry-run"});
+    CHECK(dry.exit_code != 0);
+    CHECK(dry.stderr_text.find("--import-dir") != std::string::npos);
+
+    // 2. Even if 16-byte stubs exist on disk without opt-in, --check and --dry-run must reject them
+    write_file(slim_sys_payload / addiction::kRelMainExe, "MZ_STUB_MAIN_422");
+    write_file(slim_sys_payload / addiction::kRelShippingExe, "MZ_STUB_SHIP_422");
+    write_file(slim_sys_payload / addiction::kRelPakFile, "UE4_STUB_PAK_422_SLIM_VERIFICATION");
+
+    const auto stub_chk = run_process_capture(cli_bin, {"--check"});
+    CHECK(stub_chk.exit_code != 0);
+    CHECK(stub_chk.stdout_text.find("Unrecognized Shipping EXE") != std::string::npos);
+
+    const auto stub_dry = run_process_capture(cli_bin, {"--dry-run"});
+    CHECK(stub_dry.exit_code != 0);
+    CHECK(stub_dry.stderr_text.find("Unrecognized Shipping EXE") != std::string::npos);
 }
 
 void test_import_dir_and_7z_archives_and_json_and_gamescope(const std::filesystem::path& cli_bin) {
@@ -530,21 +602,21 @@ void test_import_dir_and_7z_archives_and_json_and_gamescope(const std::filesyste
     EnvGuard g_nv("ADDICTION_NVIDIA_VERSION_FILE", nv_ver.string());
     EnvGuard g_steam("ADDICTION_STEAM_ROOT", steam.string());
     EnvGuard g_vkd3d("ADDICTION_VKD3D_PROTON_DIR", vkd3d.string());
-    EnvGuard g_auth("ADDICTION_TEST_AUTHENTIC_EXE_SHA256", patched_sha);
-    EnvGuard g_unp("ADDICTION_TEST_UNPATCHED_EXE_SHA256", unpatched_sha);
+    EnvGuard g_no_expect("ADDICTION_EXPECT_EXE_SHA256");
 
-    // 1. Test CLI --import-dir with unpatched 2020 directory -> rejected with 21 UAV barrier warning
-    const auto unpatched_src_dir = root / "unpatched_2020_folder/Addiction_Demo_2020";
+    // 1. Test CLI --import-dir with unrecognized EXE (no opt-in) -> rejected cleanly
+    const auto unpatched_src_dir = root / "unrecognized_folder/Addiction_Demo_2020";
     write_file(unpatched_src_dir / addiction::kRelMainExe, main_exe_bytes);
     write_file(unpatched_src_dir / addiction::kRelShippingExe, unpatched_exe_bytes);
     write_file(unpatched_src_dir / addiction::kRelPakFile, pak_bytes);
 
     const auto imp_unpatched =
-        run_process_capture(cli_bin, {"--import-dir", (root / "unpatched_2020_folder").string()});
+        run_process_capture(cli_bin, {"--import-dir", (root / "unrecognized_folder").string()});
     CHECK(imp_unpatched.exit_code != 0);
-    CHECK(imp_unpatched.stderr_text.find("21 UAV DXR") != std::string::npos);
+    CHECK(imp_unpatched.stderr_text.find("Unrecognized Shipping EXE") != std::string::npos);
 
-    // 2. Test CLI --import-dir with RTX-fixed directory -> succeeds & updates user payload
+    // 2. Opt in to synthetic test EXE hash via ADDICTION_EXPECT_EXE_SHA256 -> --import-dir succeeds
+    EnvGuard g_expect("ADDICTION_EXPECT_EXE_SHA256", patched_sha);
     const auto patched_src_dir = root / "rtx_fixed_folder";
     write_file(patched_src_dir / addiction::kRelMainExe, main_exe_bytes);
     write_file(patched_src_dir / addiction::kRelShippingExe, patched_exe_bytes);
@@ -553,7 +625,7 @@ void test_import_dir_and_7z_archives_and_json_and_gamescope(const std::filesyste
     const auto imp_patched =
         run_process_capture(cli_bin, {"--import-dir", patched_src_dir.string()});
     CHECK(imp_patched.exit_code == 0);
-    CHECK(imp_patched.stdout_text.find("Authentic UE 4.22.1 RTX-fixed Shipping EXE verified") !=
+    CHECK(imp_patched.stdout_text.find("Custom Shipping EXE verified via ADDICTION_EXPECT_EXE_SHA256") !=
           std::string::npos);
     CHECK(read_text(addiction::resolve_user_payload_dir() / addiction::kRelShippingExe) ==
           patched_exe_bytes);
@@ -589,7 +661,7 @@ void test_import_dir_and_7z_archives_and_json_and_gamescope(const std::filesyste
         cli_bin, {"--import-archives", exe_7z.string(), pak_7z.string(), "--json"});
     CHECK(imp_arcs.exit_code == 0);
     CHECK(imp_arcs.stdout_text.find("\"ok\": true") != std::string::npos);
-    CHECK(imp_arcs.stdout_text.find("\"exe_variant\": \"authentic_rtx_fix\"") != std::string::npos);
+    CHECK(imp_arcs.stdout_text.find("\"exe_sha256\": \"" + patched_sha + "\"") != std::string::npos);
 
     const auto user_payload = addiction::resolve_user_payload_dir();
     CHECK(read_text(user_payload / addiction::kRelMainExe) == main_exe_bytes);
@@ -660,8 +732,7 @@ void test_import_dir_and_7z_archives_and_json_and_gamescope(const std::filesyste
     CHECK(!j.empty() && j.front() == '{');
     CHECK(j.find("\"app_name\": \"addiction-demo-4.22\"") != std::string::npos);
     CHECK(j.find("\"source\": \"user\"") != std::string::npos);
-    CHECK(j.find("\"variant\": \"authentic_rtx_fix\"") != std::string::npos);
-    CHECK(j.find("\"authentic_rtx_fix_match\": true") != std::string::npos);
+    CHECK(j.find("\"sha256\": \"" + patched_sha + "\"") != std::string::npos);
     CHECK(j.find("\"is_unpatched_2020_exe\": false") != std::string::npos);
     CHECK(j.find("\"hash_verified\": true") != std::string::npos);
     CHECK(j.find("\"version\": \"575.51.02\"") != std::string::npos);
@@ -687,6 +758,7 @@ int main(int argc, char** argv) {
     test_full_mock_flow();
     test_user_payload_fallback();
     test_exe_sha256_detection();
+    test_installed_slim_layout(cli_bin);
     test_import_dir_and_7z_archives_and_json_and_gamescope(cli_bin);
     CHECK(addiction::run_core_self_test() == 0);
     std::cout << "[CTEST PASS] All expanded addiction-demo-4.22 C++26 tests passed\n";

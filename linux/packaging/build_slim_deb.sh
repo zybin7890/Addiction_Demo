@@ -34,8 +34,7 @@ fi
 rm -rf "${STAGE_DIR}"
 mkdir -p "${STAGE_DIR}/DEBIAN" \
          "${STAGE_DIR}/usr/bin" \
-         "${STAGE_DIR}/usr/lib/addiction-demo-4.22/Addiction_Demo/Binaries/Win64" \
-         "${STAGE_DIR}/usr/lib/addiction-demo-4.22/Addiction_Demo/Content/Paks" \
+         "${STAGE_DIR}/usr/lib/addiction-demo-4.22" \
          "${STAGE_DIR}/usr/share/applications" \
          "${STAGE_DIR}/usr/share/pixmaps" \
          "${STAGE_DIR}/usr/share/addiction-demo-4.22/profiles/sdr/Saved/Config/WindowsNoEditor" \
@@ -65,10 +64,24 @@ fi
 install -m 0644 "${DOC_README}" "${STAGE_DIR}/usr/share/doc/addiction-demo-4.22/README.md"
 install -m 0644 "${DOC_LICENSE}" "${STAGE_DIR}/usr/share/doc/addiction-demo-4.22/LICENSE"
 
-# Tiny stub payload for slim package verification (overridden by ~/.local/share/addiction-demo-4.22/payload on --import-*)
-printf 'MZ_STUB_MAIN_422' > "${STAGE_DIR}/usr/lib/addiction-demo-4.22/Addiction_Demo.exe"
-printf 'MZ_STUB_SHIP_422' > "${STAGE_DIR}/usr/lib/addiction-demo-4.22/Addiction_Demo/Binaries/Win64/Addiction_Demo-Win64-Shipping.exe"
-printf 'UE4_STUB_PAK_422_SLIM_VERIFICATION' > "${STAGE_DIR}/usr/lib/addiction-demo-4.22/Addiction_Demo/Content/Paks/Addiction_Demo-WindowsNoEditor.pak"
+# Slim package ships no game binaries or stubs; document user-space payload import in /usr/lib/addiction-demo-4.22
+cat > "${STAGE_DIR}/usr/lib/addiction-demo-4.22/README.payload.txt" <<'EOF'
+This slim Debian package provides the native Linux C++26 CLI and GTK3 launcher
+for Addiction Demo (UE 4.22.1 RTX Fix) without bundled game binaries or assets.
+
+Import your copy of the demo into ~/.local/share/addiction-demo-4.22/payload
+(no root permissions required) using either:
+
+  addiction-demo-4.22 --import-archives \
+    Addiction_Demo_UE4.22_RTX_Fix_EXE_Runtime.7z \
+    Addiction_Demo_UE4.22_Assets_PAK.7z
+
+or:
+
+  addiction-demo-4.22 --import-dir /path/to/Addiction_Demo_UE4.22_RTX_Fix
+
+or open addiction-demo-4.22-gui and click "Import Folder..." / "Import .7z...".
+EOF
 
 chmod 0755 "${STAGE_DIR}"
 find "${STAGE_DIR}/usr" -type d -exec chmod 0755 {} +

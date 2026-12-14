@@ -82,6 +82,8 @@ add_test(NAME test_gui_headless COMMAND ${CMAKE_COMMAND} -E env --unset=DISPLAY
     --unset=WAYLAND_DISPLAY GDK_BACKEND=x11 $<TARGET_FILE:addiction-demo-4.22-gui> --self-test)
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
+    add_test(NAME test_slim_installed_layout COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_import.py $<TARGET_FILE:addiction-demo-4.22> --slim-only)
     add_test(NAME test_cli_import COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_import.py $<TARGET_FILE:addiction-demo-4.22>)
     find_program(SEVEN_ZIP NAMES 7z 7za 7zz)
