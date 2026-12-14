@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Addiction Demo 4.22.1 (RTX)
+GenericName=UE4 Real-Time Ray Tracing Demo
+Comment=Launch authentic UE 4.22.1 Addiction Fuka RTX Demo via DX12/VKD3D-Proton
+Exec=/usr/bin/addiction-demo-4.22-gui
+Icon=addiction-demo-4.22
+Terminal=false
+Categories=Game;Graphics;3DGraphics;
+Keywords=UE4;RTX;DXR;Vulkan;Proton;Addiction;
+StartupNotify=true

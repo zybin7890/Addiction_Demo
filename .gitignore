@@ -6,7 +6,9 @@ __pycache__/
 *.7z
 *.7z.*
 *.zip
+*.deb
 *.pak
+build/
 *.mp4
 *.log
 Verification/

@@ -76,6 +76,24 @@
 
 ---
 
-## 五、开源协议（License）
+## 五、Linux 64 位原生启动器与 `.deb` 一体包（Debian / Ubuntu / Kubuntu amd64）
 
-本仓库中的兼容性修复脚本、启动封装及文档遵循 **[MIT License](LICENSE)** 开源；原始游戏/Demo 素材知识产权仍归米哈游、NVIDIA 及《[A]ddiction》原曲创作者所有。
+仓库 [`linux/`](linux/) 目录提供基于 **C++26（`-std=c++26 -m64`）+ GTK3** 的原生 Linux 启动器与打包源码（MIT 协议）：
+
+- **组件**：
+  - `/usr/bin/addiction-demo-4.22`：CLI 与 Proton / `umu-run` / `wine64` + VKD3D-Proton（`VKD3D_CONFIG=dxr11,dxr`、`PROTON_ENABLE_NVAPI=1`、`DXVK_NVAPI_ALLOW_OTHER_DRIVERS=1`）DX12/DXR 启动编排器，自动初始化隔离可写配置 `~/.local/share/addiction-demo-4.22/SavedProfile`（或 `--hdr` 对应 `SavedHDRProfile`）并映射 Wine `Z:\` 路径。
+  - `/usr/bin/addiction-demo-4.22-gui`：GTK3 深色 RTX 风格图形启动器（SDR/HDR 模式切换、分辨率预设、Runner 自动探测/选择、包体完整性校验、配置文件重置与快捷键指引）。
+- **独立安装包** `addiction-demo-4.22_4.22.1-1_amd64.deb`（`1,408,440,924` 字节 / `1343.19 MiB`，已完整内嵌未修改的原版 UE 4.22.1 RTX 修复版程序与 `Addiction_Demo-WindowsNoEditor.pak`）：
+  - **SHA-256**：`fc95d1cd487c3f7d5b97799cbcc18ff48e0e43a4bbdc58651a9fbff89d394b3e`
+  - **安装与校验**：
+    ```bash
+    sha256sum addiction-demo-4.22_4.22.1-1_amd64.deb
+    sudo apt install ./addiction-demo-4.22_4.22.1-1_amd64.deb
+    addiction-demo-4.22 --check
+    ```
+
+---
+
+## 六、开源协议（License）
+
+本仓库中的兼容性修复脚本、启动封装、Linux C++26 启动器源码及文档遵循 **[MIT License](LICENSE)** 开源；原始游戏/Demo 素材知识产权仍归米哈游、NVIDIA 及《[A]ddiction》原曲创作者所有。
