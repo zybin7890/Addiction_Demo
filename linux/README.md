@@ -48,4 +48,8 @@ addiction-demo-4.22 --gamescope-hdr --res 3840x2160
 
 ## License
 
-The Linux launcher, GUI, tests, and packaging scripts are licensed under the **MIT License** (`../LICENSE`, packaged at `/usr/share/doc/addiction-demo-4.22/copyright`). Original UE 4.22.1 demo assets, character designs, shaders, and audio remain the property of their respective owners (miHoYo / HoYoverse, NVIDIA, Epic Games, GigaReol×EVO+).
+Original material is covered by a [custom license](../LICENSE) based on **AGPL-3.0-or-later**. Commercial use and full or partial Rust rewrites or ports are prohibited. Distribute modifications on the same terms and supply corresponding source for binaries. Offer remote users a free source download for modified network services.
+
+The [MITNC-1.0 section 2](https://github.com/the-shop/mitnc/blob/main/versions/MITNC-1.0/LICENSE#L23-L79) exclusion covers Anthropic, its affiliates, and systems such as Claude acting for their benefit. Independent users may choose tools for their own non-Anthropic purposes under the remaining terms. This grants Anthropic no retention, training, or evaluation rights.
+
+The Linux launcher, GUI, tests, and packaging scripts are covered. See /usr/share/doc/addiction-demo-4.22/copyright in the Debian package. Original UE 4.22.1 demo assets, character designs, shaders, and audio remain the property of their respective owners (miHoYo / HoYoverse, NVIDIA, Epic Games, GigaReol×EVO+). Third-party licenses and rights granted for earlier versions remain in effect.

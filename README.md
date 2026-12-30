@@ -78,7 +78,7 @@
 
 ## 五、Linux 64 位原生启动器与 `.deb` 一体包（Debian / Ubuntu / Kubuntu amd64）
 
-仓库 [`linux/`](linux/) 目录提供基于 **C++26（`-std=c++26 -m64`）+ GTK3** 的原生 Linux 启动器与打包源码（MIT 协议）：
+仓库 [`linux/`](linux/) 目录提供基于 **C++26（`-std=c++26 -m64`）+ GTK3** 的原生 Linux 启动器与打包源码（[自定义许可](LICENSE)）：
 
 - **组件**：
   - `/usr/bin/addiction-demo-4.22`：CLI 与 Proton / `umu-run` / `wine64` + VKD3D-Proton（`VKD3D_CONFIG=dxr11,dxr`、`PROTON_ENABLE_NVAPI=1`、`DXVK_NVAPI_ALLOW_OTHER_DRIVERS=1`）DX12/DXR 启动编排器：
@@ -107,6 +107,10 @@
 
 ---
 
-## 六、开源协议（License）
+## 六、许可（License）
 
-本仓库中的兼容性修复脚本、启动封装、Linux C++26 启动器源码及文档遵循 **[MIT License](LICENSE)** 开源；原始游戏/Demo 素材知识产权仍归米哈游、NVIDIA 及《[A]ddiction》原曲创作者所有。
+自有部分适用[自定义许可](LICENSE)，以 **AGPL-3.0-or-later** 为基础。**禁止商用，禁止用 Rust 改写或移植全部或部分内容。** 分发修改版须保留相同条款，分发二进制须按许可提供对应源码。通过网络提供修改版时，须向远程用户提供免费的对应源码下载。
+
+Claude 相关限制参照 [MITNC-1.0 第 2 节](https://github.com/the-shop/mitnc/blob/main/versions/MITNC-1.0/LICENSE#L23-L79)。Anthropic、其关联方及为其利益运行的 Claude 等系统不获授权。独立用户在遵守其余条款、用途与 Anthropic 无关时可自选工具。Anthropic 不因此获得留存、训练或评测权。
+
+适用范围为原创修复工具、启动脚本、Linux 启动器、打包代码与文档。原始 Demo 资产归米哈游、NVIDIA、《[A]ddiction》原曲创作者等相应权利人所有。第三方内容沿用各自许可。此前版本已经授予的权利不变。
